@@ -16,6 +16,6 @@ cloudflare_zone_id    = "replace-me"
 
 # If an availability domain is out of A1 capacity, move that node:
 # nodes = {
-#   a = { ad_index = 0, fault_domain = 1, update_minute = 5 }
-#   b = { ad_index = 2, fault_domain = 2, update_minute = 35 }
+#   a = { ad_index = 0, update_minute = 5 }
+#   b = { ad_index = 2, update_minute = 35 }
 # }

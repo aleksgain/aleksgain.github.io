@@ -36,14 +36,13 @@ variable "nodes" {
   description = "Control plane nodes, named a and b (the drill planner knows them by name). Each needs its own update_minute, so releases reach them one at a time."
   type = map(object({
     ad_index      = number
-    fault_domain  = number
     update_minute = number
     ocpus         = optional(number, 1)
     memory_gb     = optional(number, 6)
   }))
   default = {
-    a = { ad_index = 0, fault_domain = 1, update_minute = 5 }
-    b = { ad_index = 1, fault_domain = 2, update_minute = 35 }
+    a = { ad_index = 0, update_minute = 5 }
+    b = { ad_index = 1, update_minute = 35 }
   }
 
   validation {
@@ -54,6 +53,11 @@ variable "nodes" {
   validation {
     condition     = toset(keys(var.nodes)) == toset(["a", "b"])
     error_message = "The nodes must be named a and b."
+  }
+
+  validation {
+    condition     = length(distinct([for n in var.nodes : n.ad_index])) == length(var.nodes)
+    error_message = "Nodes must not share an ad_index, or one hardware failure could take both."
   }
 
   validation {

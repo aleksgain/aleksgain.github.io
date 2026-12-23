@@ -25,10 +25,10 @@ resource "oci_core_instance" "node" {
   display_name   = "${var.project_name}-${each.key}"
   shape          = "VM.Standard.A1.Flex"
 
-  # Separate availability domains where the region has them, and separate fault
-  # domains everywhere, so one hardware failure cannot take both nodes.
+  # Separate availability domains, so one hardware failure cannot take both
+  # nodes. Oracle picks the fault domain: pinning it adds nothing across
+  # availability domains and hides free A1 hosts in the other two.
   availability_domain = local.ads[each.value.ad_index % length(local.ads)]
-  fault_domain        = "FAULT-DOMAIN-${each.value.fault_domain}"
 
   shape_config {
     ocpus         = each.value.ocpus
