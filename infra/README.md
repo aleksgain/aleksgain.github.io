@@ -35,7 +35,15 @@ terraform init -backend-config=bucket=alexkri-tfstate \
 terraform apply
 ```
 
-"Out of host capacity" means that availability domain has no free A1. Change that node's `ad_index` and retry.
+"Out of host capacity" means that availability domain has no free A1. Start a new run later, or change that node's `ad_index` (0, 1 or 2, different for each node). To see where there is room, run this in the OCI Cloud Shell:
+
+```bash
+for ad in $(oci iam availability-domain list --query "join(' ', data[].name)" --raw-output); do
+  oci compute compute-capacity-report create --compartment-id "$OCI_TENANCY" --availability-domain "$ad" \
+    --shape-availabilities '[{"instanceShape":"VM.Standard.A1.Flex","instanceShapeConfig":{"ocpus":1,"memoryInGBs":6}}]' \
+    --query 'data."shape-availabilities"[0]."availability-status"' --raw-output | sed "s/^/$ad  /"
+done
+```
 
 **6. Check.** Allow about ten minutes for first boot, then `curl https://api.alexkri.net/api/trace`. The Cloudflare dashboard should list two connectors.
 

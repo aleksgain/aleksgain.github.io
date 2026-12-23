@@ -71,8 +71,8 @@ run "rejects_more_than_the_free_allowance" {
   command = plan
   variables {
     nodes = {
-      a = { ad_index = 0, fault_domain = 1, update_minute = 5, ocpus = 2, memory_gb = 12 }
-      b = { ad_index = 1, fault_domain = 2, update_minute = 35 }
+      a = { ad_index = 0, update_minute = 5, ocpus = 2, memory_gb = 12 }
+      b = { ad_index = 1, update_minute = 35 }
     }
   }
   expect_failures = [var.nodes]
@@ -82,8 +82,19 @@ run "rejects_simultaneous_updates" {
   command = plan
   variables {
     nodes = {
-      a = { ad_index = 0, fault_domain = 1, update_minute = 5 }
-      b = { ad_index = 1, fault_domain = 2, update_minute = 5 }
+      a = { ad_index = 0, update_minute = 5 }
+      b = { ad_index = 1, update_minute = 5 }
+    }
+  }
+  expect_failures = [var.nodes]
+}
+
+run "rejects_nodes_in_the_same_availability_domain" {
+  command = plan
+  variables {
+    nodes = {
+      a = { ad_index = 0, update_minute = 5 }
+      b = { ad_index = 0, update_minute = 35 }
     }
   }
   expect_failures = [var.nodes]

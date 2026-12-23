@@ -29,7 +29,6 @@ variable "ssh_public_key" {
 variable "nodes" {
   type = map(object({
     ad_index      = number
-    fault_domain  = number
     ocpus         = number
     memory_gb     = number
     update_minute = number

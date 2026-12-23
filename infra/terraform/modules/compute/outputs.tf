@@ -2,7 +2,6 @@ output "nodes" {
   value = { for name, n in oci_core_instance.node : name => {
     id                  = n.id
     availability_domain = n.availability_domain
-    fault_domain        = n.fault_domain
   } }
 }
 
