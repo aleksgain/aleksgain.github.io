@@ -35,7 +35,7 @@ terraform init -backend-config=bucket=alexkri-tfstate \
 ../../apply.sh
 ```
 
-"Out of host capacity" means that availability domain has no free A1. `hunt.yml` then tries all of them every five minutes until both nodes exist, opens an issue and switches itself off. Start it again with `gh workflow enable hunt.yml`. Afterwards, set each node's `ad_index` to where it landed, so a rebuild returns there. To see where there is room, run this in the OCI Cloud Shell:
+"Out of host capacity" means that availability domain has no free A1. `hunt.yml` then tries all of them every five minutes until both nodes exist, opens an issue and switches itself off. Start it again with `gh workflow enable hunt.yml`, then `gh workflow run hunt.yml`. Afterwards, set each node's `ad_index` to where it landed, so a rebuild returns there. To see where there is room, run this in the OCI Cloud Shell:
 
 ```bash
 for ad in $(oci iam availability-domain list --query "join(' ', data[].name)" --raw-output); do
