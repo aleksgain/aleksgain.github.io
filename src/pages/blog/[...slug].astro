@@ -1,130 +1,287 @@
 ---
-import { getCollection, type CollectionEntry } from 'astro:content';
-import Base from '../../layouts/Base.astro';
-import TopBar from '../../components/TopBar.astro';
+import { render, type CollectionEntry } from 'astro:content';
+import { getPosts } from '../../lib/posts';
+import WorkspaceLayout from '../../layouts/WorkspaceLayout.astro';
 import ScrollToTop from '../../components/ScrollToTop.astro';
 
+export const prerender = true;
+
 export async function getStaticPaths() {
-  const posts = await getCollection('blog');
-  return posts.map((post) => ({
-    params: { slug: post.slug },
-    props: { post },
+  const posts = await getPosts();
+  return posts.map((post, idx) => ({
+    params: { slug: post.id },
+    props: {
+      post,
+      newer: idx > 0 ? posts[idx - 1] : null,
+      older: idx < posts.length - 1 ? posts[idx + 1] : null,
+    },
   }));
 }
 
 interface Props {
   post: CollectionEntry<'blog'>;
+  newer: CollectionEntry<'blog'> | null;
+  older: CollectionEntry<'blog'> | null;
 }
 
-const { post } = Astro.props;
-const { Content } = await post.render();
+const { post, newer, older } = Astro.props;
+const { Content, headings } = await render(post);
 
-const pill: Record<string, { dark: [string, string]; light: [string, string] }> = {
-  Dev:   { dark: ['#3b1d6e', '#e9d5ff'], light: ['#f3e8ff', '#6b21a8'] },
-  Sec:   { dark: ['#6e1d24', '#fecaca'], light: ['#fee2e2', '#991b1b'] },
-  Ops:   { dark: ['#6b4410', '#fde68a'], light: ['#fef3c7', '#92400e'] },
-  Infra: { dark: ['#0f4d47', '#99f6e4'], light: ['#ccfbf1', '#115e59'] },
-  Cloud: { dark: ['#17355f', '#bfdbfe'], light: ['#dbeafe', '#1e40af'] },
-  AI:    { dark: ['#5f1c44', '#fbcfe8'], light: ['#fce7f3', '#9d174d'] },
-};
-const c = pill[post.data.category];
-
+const wordCount = (post.body ?? '').split(/\s+/).filter(Boolean).length;
+const readMinutes = Math.max(1, Math.round(wordCount / 210));
+const isArticle = post.data.type === 'article';
 const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 ---
 
-<Base
-  title={`${post.data.title} — News`}
-  description={post.data.title}
+<WorkspaceLayout
+  title={`${post.data.title} — Alex Gain`}
+  description={post.data.summary ?? post.data.title}
   type="article"
-  canonicalUrl={`${Astro.url.origin}/blog/${post.slug}/`}
+  canonicalUrl={`${Astro.url.origin}/blog/${post.id}/`}
+  activeNav="wire"
 >
-  <TopBar home />
   <ScrollToTop />
 
-  <div class="shell--narrow">
-    <a href="/" class="back mono">← Back</a>
+  <div class="post-shell">
+    <div class="post-crumbs mono">
+      <a href="/wire">← WIRE &amp; BLOG</a>
+      <span>//</span>
+      <span>{isArticle ? 'DEEP DIVE ARTICLE' : 'WIRE PICK'}</span>
+    </div>
 
-    <article
-      class="entry"
-      style={`--pill-bg-dark:${c.dark[0]};--pill-fg-dark:${c.dark[1]};--pill-bg-light:${c.light[0]};--pill-fg-light:${c.light[1]}`}
-    >
+    <article class="entry">
       <div class="entry__meta">
         <span class="entry__pill mono">{post.data.category.toUpperCase()}</span>
+        {isArticle && <span class="entry__article-tag mono">DEEP DIVE</span>}
         <span class="entry__source">{post.data.source}</span>
         <span class="entry__dot">·</span>
         <time class="entry__date mono" datetime={post.data.pubDate.toISOString()}>
           {dateFmt.format(post.data.pubDate)}
         </time>
+        <span class="entry__dot">·</span>
+        <span class="entry__date mono">{readMinutes} min read</span>
       </div>
 
-      <h1 class="entry__title">{post.data.title}</h1>
+      <h1 class="entry__title serif">{post.data.title}</h1>
+      {post.data.summary && <p class="entry__summary">{post.data.summary}</p>}
+
+      {isArticle && headings.length > 1 && (
+        <nav class="entry__toc" aria-label="Table of contents">
+          <div class="entry__toc-title mono">CONTENTS</div>
+          <ul>
+            {headings.filter((h) => h.depth <= 3).map((h) => (
+              <li style={`padding-left:${(h.depth - 2) * 12}px`}>
+                <a href={`#${h.slug}`}>{h.text}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
 
       <div class="entry__body"><Content /></div>
 
       <div class="entry__foot">
         <div class="entry__tags">
-          {post.data.tags.map((tag) => <span class="mono">#{tag}</span>)}
+          {post.data.tags.map((tag) => (
+            <a href={`/wire?q=${encodeURIComponent(tag)}`} class="mono">#{tag}</a>
+          ))}
         </div>
-        <a
-          href={post.data.sourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          class="entry__out"
-        >Read the source ↗</a>
+        {post.data.sourceUrl && (
+          <a
+            href={post.data.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="entry__out mono"
+          >
+            READ ORIGINAL SOURCE ↗
+          </a>
+        )}
       </div>
     </article>
+
+    <nav class="entry-nav" aria-label="Adjacent posts">
+      {newer ? (
+        <a href={`/blog/${newer.id}/`} class="entry-nav__card">
+          <span class="mono entry-nav__dir">← NEWER</span>
+          <span class="entry-nav__title">{newer.data.title}</span>
+        </a>
+      ) : <div />}
+      {older ? (
+        <a href={`/blog/${older.id}/`} class="entry-nav__card entry-nav__card--right">
+          <span class="mono entry-nav__dir">OLDER →</span>
+          <span class="entry-nav__title">{older.data.title}</span>
+        </a>
+      ) : <div />}
+    </nav>
   </div>
-</Base>
+</WorkspaceLayout>
 
 <style>
-  .back { display: inline-block; margin-bottom: 26px; font: 400 12px "JetBrains Mono", monospace; color: var(--ink3); }
-  .back:hover { color: var(--accent); }
-
-  .entry__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .entry__pill {
-    font: 700 10.5px/1 "JetBrains Mono", monospace; letter-spacing: .09em;
-    padding: 5px 8px; border-radius: 6px;
-    background: var(--pill-bg-dark); color: var(--pill-fg-dark);
+  .post-shell { max-width: 820px; margin: 0 auto; }
+  .post-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    color: var(--ink3);
+    margin-bottom: 16px;
   }
-  :global(html[data-theme="light"]) .entry__pill { background: var(--pill-bg-light); color: var(--pill-fg-light); }
-  .entry__source { font-weight: 700; font-size: 13.5px; color: var(--ink2); }
-  .entry__dot { color: var(--ink3); font-size: 12px; }
-  .entry__date { font: 400 12px "JetBrains Mono", monospace; color: var(--ink3); }
+  .post-crumbs a { color: var(--ink2); }
+  .post-crumbs a:hover { color: var(--accent); }
+
+  .entry {
+    padding: 28px 32px;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line);
+  }
+  .entry__meta { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .entry__pill {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--bg2);
+    border: 1px solid var(--line2);
+    color: var(--ink2);
+  }
+  .entry__article-tag {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--accent);
+    color: #111110;
+  }
+  .entry__source { font-weight: 600; font-size: 13px; color: var(--ink2); }
+  .entry__dot { color: var(--ink3); }
+  .entry__date { font-size: 11px; color: var(--ink3); }
 
   .entry__title {
-    margin: 16px 0 0; font: 900 34px/1.15 Lato, sans-serif;
-    letter-spacing: -1px; color: var(--ink); text-wrap: balance;
+    margin: 16px 0 0;
+    font-size: clamp(30px, 4.2vw, 44px);
+    line-height: 1.06;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+  .entry__summary {
+    margin: 12px 0 0;
+    font-size: 15.5px;
+    line-height: 1.62;
+    color: var(--ink2);
   }
 
-  .entry__body { margin-top: 18px; font-size: 16.5px; line-height: 1.7; color: var(--ink2); text-wrap: pretty; }
+  .entry__toc {
+    margin: 20px 0 0;
+    padding: 13px 15px;
+    border-radius: var(--radius-sm);
+    background: var(--bg2);
+    border: 1px solid var(--line);
+  }
+  .entry__toc-title { font-size: 9.5px; letter-spacing: 0.12em; color: var(--ink3); margin-bottom: 8px; }
+  .entry__toc ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+
+  .entry__body { margin-top: 22px; font-size: 15.5px; line-height: 1.75; color: var(--ink2); }
   .entry__body :global(p) { margin: 0 0 16px; }
-  .entry__body :global(h2) { margin: 30px 0 10px; font: 700 22px Lato, sans-serif; color: var(--ink); }
-  .entry__body :global(h3) { margin: 24px 0 8px; font: 700 18px Lato, sans-serif; color: var(--ink); }
+  .entry__body :global(h2) {
+    margin: 28px 0 10px;
+    font-family: var(--font-serif);
+    font-weight: 400;
+    font-size: 28px;
+    color: var(--ink);
+  }
+  .entry__body :global(h3) {
+    margin: 22px 0 8px;
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--ink);
+  }
   .entry__body :global(ul), .entry__body :global(ol) { margin: 0 0 16px; padding-left: 22px; }
-  .entry__body :global(li) { margin: 5px 0; }
-  .entry__body :global(li::marker) { color: var(--ink3); }
-  .entry__body :global(strong) { color: var(--ink); font-weight: 700; }
+  .entry__body :global(li) { margin: 6px 0; }
+  .entry__body :global(strong) { color: var(--ink); }
   .entry__body :global(code) {
-    font: 400 14px "JetBrains Mono", monospace;
-    background: var(--card2); border: 1px solid var(--line);
-    border-radius: 5px; padding: 1px 5px; color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 1px 5px;
+    color: var(--ink);
   }
   .entry__body :global(pre) {
-    background: var(--card2); border: 1px solid var(--line);
-    border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: 0 0 16px;
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 13px 15px;
+    overflow-x: auto;
+    margin: 0 0 16px;
   }
-  .entry__body :global(pre code) { background: none; border: 0; padding: 0; font-size: 13px; }
+  .entry__body :global(pre code) { background: none; border: 0; padding: 0; }
   .entry__body :global(blockquote) {
-    margin: 0 0 16px; padding-left: 14px;
-    border-left: 3px solid var(--line2); color: var(--ink3);
+    margin: 0 0 16px;
+    padding: 2px 0 2px 14px;
+    border-left: 2px solid var(--accent);
+    color: var(--ink3);
   }
-  .entry__body :global(img) { max-width: 100%; height: auto; border-radius: 10px; }
 
   .entry__foot {
-    margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--line);
-    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    margin-top: 26px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
   }
-  .entry__tags { display: flex; gap: 9px; flex-wrap: wrap; font: 400 12px "JetBrains Mono", monospace; color: var(--ink3); }
-  .entry__out { font: 900 14px Lato, sans-serif; color: var(--link); }
-  .entry__out:hover { color: var(--accent); }
+  .entry__tags { display: flex; gap: 6px; flex-wrap: wrap; font-size: 11px; }
+  .entry__tags a {
+    color: var(--ink3);
+    padding: 2px 7px;
+    border-radius: 3px;
+    background: var(--bg2);
+    border: 1px solid var(--line);
+  }
+  .entry__tags a:hover { color: var(--accent); border-color: var(--accent); }
+  .entry__out {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: #111110;
+  }
+  .entry__out:hover { color: #111110; filter: brightness(1.06); }
+
+  .entry-nav {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .entry-nav__card {
+    padding: 13px 15px;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--ink);
+  }
+  .entry-nav__card:hover { border-color: var(--accent); }
+  .entry-nav__card--right { text-align: right; }
+  .entry-nav__dir { font-size: 10px; color: var(--ink3); letter-spacing: 0.06em; }
+  .entry-nav__title { font-size: 13.5px; font-weight: 600; color: var(--ink2); }
+
+  @media (max-width: 700px) {
+    .entry { padding: 20px 18px; }
+    .entry-nav { grid-template-columns: 1fr; }
+  }
 </style>

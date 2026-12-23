@@ -1,0 +1,11 @@
+# Local preview without Cloudflare:
+#   docker compose -f infra/node/compose.yaml -f infra/node/compose.local.yaml up --build
+#   PUBLIC_API_BASE=http://127.0.0.1:8080 npm run dev
+services:
+  cloudflared:
+    profiles: [tunnel]
+  telemetry-api:
+    build: ../../services/telemetry-api
+    image: alexkri-telemetry:local
+    networks: [internal, egress]
+    ports: ["127.0.0.1:8080:8080"]

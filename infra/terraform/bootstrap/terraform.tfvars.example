@@ -1,0 +1,11 @@
+# One-time bootstrap to create the versioned OCI Object Storage bucket for Terraform state.
+# Copy to terraform.tfvars (gitignored) and run:
+#   terraform init && terraform apply
+
+tenancy_ocid      = "ocid1.tenancy.oc1..replace-me"
+user_ocid         = "ocid1.user.oc1..replace-me"
+fingerprint       = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
+private_key_path  = "~/.oci/oci_api_key.pem"
+compartment_id    = "ocid1.tenancy.oc1..replace-me"
+oci_region        = "eu-frankfurt-1"
+state_bucket_name = "alexkri-tfstate"

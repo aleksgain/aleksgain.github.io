@@ -1,48 +1,53 @@
+# alexkri.net
 
-## 🔑 Environment Variables
+Static site at the edge, with a live control plane that is allowed to fail.
 
-- `GITHUB_TOKEN`: GitHub Personal Access Token for fetching repository data
-  - Generate at: https://github.com/settings/tokens
-  - Required scopes: `repo`, `read:user`
+```
+Browser ─ Cloudflare ─┬─ alexkri.net      → Pages (this repo's dist/)
+                      └─ api.alexkri.net  → Tunnel ─┬─ node A (OCI, AD-1)
+                                                    └─ node B (OCI, AD-2)
+```
 
-- `LINKEDIN_CLIENT_ID`: LinkedIn OAuth Client ID
-- `LINKEDIN_CLIENT_SECRET`: LinkedIn OAuth Client Secret
-  - Get these from: https://www.linkedin.com/developers/apps
-  - Required OAuth scopes: `r_liteprofile`, `r_emailaddress`
+| Path | What it is |
+|---|---|
+| `src/` | Astro site, fully prerendered |
+| `src/lib/evidence.ts` | Drill results on the home page: types, wording, predicted limits |
+| `services/telemetry-api/` | Go API that runs on both nodes |
+| `infra/node/` | What runs on a node: compose stack, self-update, nightly drill, evidence exchange |
+| `infra/terraform/` | OCI, tunnel, vault. Runbook in [infra/README.md](infra/README.md) |
 
-## 📦 Deployment
+## Develop
 
-### Cloudflare Pages
+```bash
+npm ci
+npm run dev      # drafts are visible here
+npm run check && npm test && npm run build
+```
 
-1. Push your code to GitHub
-2. In Cloudflare Pages dashboard:
-   - Create new project
-   - Connect to your GitHub repository
-   - Configure build settings:
-     - Framework preset: Astro
-     - Build command: `npm run build`
-     - Build output directory: `dist`
-   - Add environment variables in the Settings tab
+To run every failure drill against two local nodes (Docker, jq and root; about 6 minutes):
 
-### Build Settings
+```bash
+sudo infra/node/test/rehearse.sh
+```
 
-- Build command: `npm run build`
-- Output directory: `dist`
-- Node.js version: 18.x
+With a live API next to the site:
 
-## 🛠️ Tech Stack
+```bash
+docker compose -f infra/node/compose.yaml -f infra/node/compose.local.yaml up --build
+PUBLIC_API_BASE=http://127.0.0.1:8080 npm run dev
+```
 
-- [Astro](https://astro.build)
-- [React](https://reactjs.org)
-- [Tailwind CSS](https://tailwindcss.com)
-- [TypeScript](https://www.typescriptlang.org)
+## Cloudflare Pages settings
 
-## 📝 Development Notes
+- Build command `npm run build`, output directory `dist`. Node comes from `.node-version`.
+- `GITHUB_TOKEN` (optional, encrypted): shows the yearly commit count. A classic token with `read:user` is enough.
+- `CLOUDFLARE_ANALYTICS_TOKEN` and `CLOUDFLARE_ZONE_ID` (optional, encrypted): add most requested pages, break-in attempts and weekly traffic to the home page, refreshed on each build. The token needs only Zone › Analytics › Read. Without them those cards show API data only, or stay hidden.
+- `PUBLIC_API_BASE` (optional): defaults to `https://api.alexkri.net`. If you change it, update `connect-src` in `public/_headers` too.
 
-- The Credly badges component currently uses mock data for development
-- LinkedIn integration requires OAuth setup
-- GitHub stats are fetched using the GitHub API
+## Writing
 
-## 📄 License
+Posts live in `src/content/blog/`. `draft: true` hides one everywhere except `npm run dev`.
 
-MIT License - feel free to use this code for your own portfolio!
+## License
+
+MIT

@@ -1,0 +1,79 @@
+---
+import { getPosts } from '../lib/posts';
+import WorkspaceLayout from '../layouts/WorkspaceLayout.astro';
+import WireBrowser, { type WireEntry } from '../components/wire/WireBrowser';
+
+export const prerender = true;
+
+const entries = await getPosts();
+
+const initialPosts: WireEntry[] = entries.slice(0, 24).map((entry) => {
+  const rawBody = (entry.body ?? '').replace(/\s+/g, ' ').trim();
+  return {
+    slug: entry.id,
+    title: entry.data.title,
+    category: entry.data.category,
+    type: entry.data.type,
+    source: entry.data.source,
+    sourceUrl: entry.data.sourceUrl ?? null,
+    pubDate: entry.data.pubDate.toISOString(),
+    tags: entry.data.tags,
+    featured: entry.data.featured,
+    excerpt: entry.data.summary || (rawBody.length > 260 ? `${rawBody.slice(0, 257)}…` : rawBody),
+  };
+});
+---
+
+<WorkspaceLayout
+  title="DevSecOps Wire & Articles — Alex Gain"
+  description="Curated Dev, Sec, Ops, Infra, Cloud & AI links and architecture writeups by Alex Gain."
+  activeNav="wire"
+>
+  <div class="wire-page">
+    <header class="wire-header">
+      <div>
+        <div class="mono wire-kicker">02 // CURATED ARCHIVE · {entries.length} ENTRIES · RSS AVAILABLE</div>
+        <h1 class="serif wire-title">DevSecOps Wire &amp; Articles</h1>
+        <p class="wire-sub">
+          Daily engineering picks across Dev, Sec, Ops, Infra, Cloud, and AI—plus original architecture writeups.
+        </p>
+      </div>
+      <a href="/rss.xml" class="wire-rss mono">RSS FEED ↗</a>
+    </header>
+
+    <WireBrowser client:load initialPosts={initialPosts} totalCount={entries.length} />
+  </div>
+</WorkspaceLayout>
+
+<style>
+  .wire-page { max-width: 960px; margin: 0 auto; }
+  .wire-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .wire-kicker { font-size: 10.5px; letter-spacing: 0.1em; color: var(--ink3); }
+  .wire-title {
+    margin: 6px 0 0;
+    font-size: clamp(32px, 4.4vw, 46px);
+    line-height: 1.05;
+    color: var(--ink);
+  }
+  .wire-sub { margin: 8px 0 0; font-size: 14.5px; color: var(--ink2); max-width: 620px; }
+  .wire-rss {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    padding: 7px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    border: 1px solid var(--line2);
+    color: var(--accent);
+  }
+  .wire-rss:hover { border-color: var(--accent); color: var(--ink); }
+</style>

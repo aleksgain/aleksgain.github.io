@@ -1,0 +1,144 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - curl
+  - iptables
+  - jq
+  - python3-venv
+  - unattended-upgrades
+
+# No secrets here: update.sh fetches the tunnel token from OCI Vault.
+write_files:
+  - path: /opt/alexkri/node.env
+    permissions: '0600'
+    content: |
+      NODE_NAME=${node_name}
+      OCI_REGION=${oci_region}
+      API_RELEASE=${api_release}
+      TUNNEL_SECRET_ID=${tunnel_secret_id}
+      OCI_CLI_VERSION=${oci_cli_version}
+      API_URL=${api_url}
+      REPORTS_NAMESPACE=${namespace}
+      REPORTS_BUCKET=${bucket}
+
+  - path: /opt/alexkri/compose.yaml
+    encoding: gz+b64
+    content: ${compose_gz}
+
+  - path: /opt/alexkri/scrape.yml
+    encoding: gz+b64
+    content: ${scrape_gz}
+
+%{ for name, content in scripts_gz ~}
+  - path: /opt/alexkri/${name}
+    permissions: '0755'
+    encoding: gz+b64
+    content: ${content}
+
+%{ endfor ~}
+  # The metadata service hands out this node's identity, so containers must not
+  # reach it. TCP/80 only: the VCN's DNS resolver shares the same address.
+  - path: /etc/systemd/system/alexkri-block-imds.service
+    content: |
+      [Unit]
+      Description=Block the instance metadata service from containers
+      After=docker.service
+      PartOf=docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/iptables -I DOCKER-USER -d 169.254.169.254 -p tcp --dport 80 -j DROP
+      ExecStop=-/usr/sbin/iptables -D DOCKER-USER -d 169.254.169.254 -p tcp --dport 80 -j DROP
+
+      [Install]
+      WantedBy=docker.service
+
+  - path: /etc/systemd/system/alexkri-update.service
+    content: |
+      [Unit]
+      Description=Converge the alexkri.net control plane node
+      After=network-online.target alexkri-block-imds.service
+      Wants=network-online.target
+      Requires=docker.service alexkri-block-imds.service
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=15min
+      ExecStart=/opt/alexkri/update.sh
+      Restart=on-failure
+      RestartSec=60
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # Nodes update at different minutes, so one acts as the canary for the other.
+  - path: /etc/systemd/system/alexkri-update.timer
+    content: |
+      [Unit]
+      Description=Hourly converge of the alexkri.net control plane node
+
+      [Timer]
+      OnCalendar=*-*-* *:${update_minute}:00
+
+      [Install]
+      WantedBy=timers.target
+
+  - path: /etc/systemd/system/alexkri-sync.service
+    content: |
+      [Unit]
+      Description=Exchange evidence with the other node
+      Requires=docker.service
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=5min
+      ExecStart=/opt/alexkri/sync.sh
+
+  - path: /etc/systemd/system/alexkri-sync.timer
+    content: |
+      [Timer]
+      OnCalendar=*:3/10
+
+      [Install]
+      WantedBy=timers.target
+
+  # Same minute on both nodes: one breaks, the other watches. Not persistent, so a
+  # node that was down never starts a drill late.
+  - path: /etc/systemd/system/alexkri-drill.service
+    content: |
+      [Unit]
+      Description=Nightly resilience drill
+      Requires=docker.service
+
+      [Service]
+      Type=oneshot
+      TimeoutStartSec=20min
+      ExecStart=/opt/alexkri/drill.sh
+      ExecStopPost=-/bin/systemctl start --no-block alexkri-update.service
+
+  - path: /etc/systemd/system/alexkri-drill.timer
+    content: |
+      [Timer]
+      OnCalendar=*-*-* 02:18:00 UTC
+      AccuracySec=1s
+
+      [Install]
+      WantedBy=timers.target
+
+# UFW is deliberately absent: Oracle warns it can leave Ubuntu images unbootable.
+# The network security group has no ingress rules, and the image ships iptables rules.
+runcmd:
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL --retry 5 https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+  - systemctl daemon-reload
+  - systemctl enable --now docker alexkri-block-imds.service alexkri-update.timer alexkri-sync.timer alexkri-drill.timer
+  - systemctl enable alexkri-update.service
+  - systemctl start --no-block alexkri-update.service
