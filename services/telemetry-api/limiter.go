@@ -66,7 +66,7 @@ func (l *limiter) evict(now time.Time) {
 
 func (l *limiter) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" && !l.allow(clientKey(r)) {
+		if !localHealthcheck(r) && !l.allow(clientKey(r)) {
 			w.Header().Set("Retry-After", "5")
 			http.Error(w, `{"error":"rate limited"}`, http.StatusTooManyRequests)
 			return

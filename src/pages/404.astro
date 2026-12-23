@@ -1,0 +1,33 @@
+---
+// Cloudflare Pages serves this with a 404 status. Without a 404.html it treats
+// the site as a single-page app and answers every unknown path with the home
+// page and a 200.
+import WorkspaceLayout from '../layouts/WorkspaceLayout.astro';
+
+export const prerender = true;
+---
+
+<WorkspaceLayout title="Not found — Alex Gain" description="There is no page at this address.">
+  <div class="nf">
+    <div class="mono nf-kicker">HTTP 404 · NOT FOUND</div>
+    <h1 class="serif nf-title">Nothing is running at this address</h1>
+    <p class="nf-sub">
+      This one isn't a drill. The page moved, or it never existed.
+    </p>
+    <ul class="mono nf-links">
+      <li><a href="/">Control plane</a></li>
+      <li><a href="/#drills">Last night's drill</a></li>
+      <li><a href="/wire">DevSecOps Wire</a></li>
+      <li><a href="/work">Architecture work</a></li>
+    </ul>
+  </div>
+</WorkspaceLayout>
+
+<style>
+  .nf { max-width: 1180px; margin: 0 auto; padding: 8vh 0; }
+  .nf-kicker { font-size: 10.5px; letter-spacing: 0.1em; color: var(--ink3); }
+  .nf-title { margin: 6px 0 0; font-size: clamp(32px, 4.4vw, 46px); line-height: 1.05; color: var(--ink); }
+  .nf-sub { margin: 12px 0 0; font-size: 14.5px; color: var(--ink2); max-width: 680px; }
+  .nf-links { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 24px 0 0; padding: 0; list-style: none; font-size: 13px; }
+  .nf-links a { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+</style>

@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"regexp"
@@ -137,7 +138,11 @@ func probe(url string) int {
 
 func publicHandler(c *collector, l *limiter) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if !localHealthcheck(r) {
+			notFound(w)
+			return
+		}
 		if version == brokenVersion || !c.healthy() {
 			http.Error(w, `{"status":"stale"}`, http.StatusServiceUnavailable)
 			return
@@ -176,9 +181,24 @@ func publicHandler(c *collector, l *limiter) http.Handler {
 		if k, ok := classify(r.URL.Path); ok {
 			c.stats.probe(k)
 		}
-		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+		notFound(w)
 	})
 	return withPublicHeaders(c.count(l.wrap(mux)))
+}
+
+func notFound(w http.ResponseWriter) {
+	http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
+}
+
+// localHealthcheck matches only the container's own health check. Visitors
+// arrive from cloudflared, which runs in another container, so never over
+// loopback. For them /healthz is a 404 like any other unknown path.
+func localHealthcheck(r *http.Request) bool {
+	if r.URL.Path != "/healthz" {
+		return false
+	}
+	addr, err := netip.ParseAddrPort(r.RemoteAddr)
+	return err == nil && addr.Addr().Unmap().IsLoopback()
 }
 
 // withPublicHeaders applies to every response, including 404 and 429, so a
@@ -210,7 +230,7 @@ func (r *statusRecorder) WriteHeader(status int) {
 // are about visitors.
 func (c *collector) count(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" || r.UserAgent() == probeUserAgent {
+		if localHealthcheck(r) || r.UserAgent() == probeUserAgent {
 			next.ServeHTTP(w, r)
 			return
 		}
