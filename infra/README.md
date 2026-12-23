@@ -18,7 +18,7 @@ Its own state stays local; the bucket is the only thing in it.
 
 **3. Make the image public.** GitHub → Packages → `alexkri-telemetry` → visibility: public. Nodes pull anonymously.
 
-**4. GitHub environment `production`.** Add yourself as required reviewer, limit it to `main`, and put the secrets there, not at repository level:
+**4. GitHub environment `production`.** Limit it to `main` and `refs/pull/*/merge`, leave required reviewers off (the merge is the approval), and put the secrets there, not at repository level:
 
 | Kind | Name |
 |---|---|
@@ -27,15 +27,15 @@ Its own state stays local; the bucket is the only thing in it.
 | Secret | `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_PRIVATE_KEY_PEM`, `OCI_COMPARTMENT_ID` |
 | Variable | `OCI_NAMESPACE` (bootstrap output), `OCI_SSH_PUBLIC_KEY`, `OCI_REGION`, `TF_STATE_BUCKET` |
 
-**5. Actions → Terraform.** Approve the plan job, read the plan, then approve the apply job. Reject the second approval to only plan. If an apply fails halfway, start a new run: the old plan is stale. Or locally, from `environments/prod`:
+**5. Terraform.** A pull request that touches `infra/` gets a comment with its plan. Merging it applies. To try again without a change, run Actions → Terraform on `main`. Or locally, from `environments/prod`:
 
 ```bash
 terraform init -backend-config=bucket=alexkri-tfstate \
   -backend-config=namespace=<ns> -backend-config=region=eu-frankfurt-1
-terraform apply
+../../apply.sh
 ```
 
-"Out of host capacity" means that availability domain has no free A1. Start a new run later, or change that node's `ad_index` (0, 1 or 2, different for each node). To see where there is room, run this in the OCI Cloud Shell:
+"Out of host capacity" means that availability domain has no free A1. Run the workflow again later, or change that node's `ad_index` (0, 1 or 2, different for each node). To see where there is room, run this in the OCI Cloud Shell:
 
 ```bash
 for ad in $(oci iam availability-domain list --query "join(' ', data[].name)" --raw-output); do
@@ -53,13 +53,13 @@ done
 
 | Task | How |
 |---|---|
-| Release the API | Merge to `main` and approve the promotion. Node A updates at :05, node B at :35 |
+| Release the API | Merge to `main`. Node A updates at :05, node B at :35 |
 | Roll back | Automatic if unhealthy. Otherwise revert and release again |
 | Freeze releases | Set `api_release` to a digest |
-| Rotate the tunnel token | Rotate in Cloudflare, then apply. Nodes fetch it within the hour |
-| Change anything in `infra/node/` | It is baked into cloud-init, so nodes are **replaced**. Apply `node-a`, wait until it serves, then `node-b`, then `everything` |
+| Rotate the tunnel token | Rotate in Cloudflare, then run the Terraform workflow. Nodes fetch it within the hour |
+| Change anything in `infra/node/` | It is baked into cloud-init, so nodes are **replaced**. `apply.sh` does one at a time and stops if the other one is not serving |
 
-Never apply `everything` first when the plan replaces both nodes: they would go down together.
+Do not run a bare `terraform apply` when the plan replaces both nodes: they would go down together. A replaced node gives up its host first, so if Oracle has no free A1 at that moment, you run on one node until a later run succeeds.
 
 ## Nightly drills
 

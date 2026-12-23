@@ -90,20 +90,23 @@ resource "oci_objectstorage_bucket" "reports" {
   access_type    = "NoPublicAccess"
 }
 
-# Only these instances may read the secret and use the reports bucket.
-resource "oci_identity_dynamic_group" "nodes" {
+# Only these instances may read the secret and use the reports bucket. One group
+# per node, so replacing one node never has to wait for the other.
+resource "oci_identity_dynamic_group" "node" {
+  for_each = var.nodes
+
   compartment_id = var.tenancy_ocid
-  name           = "${var.project_name}-nodes"
-  description    = "alexkri.net control plane nodes"
-  matching_rule  = "Any {${join(", ", [for n in oci_core_instance.node : "instance.id = '${n.id}'"])}}"
+  name           = "${var.project_name}-node-${each.key}"
+  description    = "alexkri.net control plane node ${each.key}"
+  matching_rule  = "Any {instance.id = '${oci_core_instance.node[each.key].id}'}"
 }
 
 resource "oci_identity_policy" "nodes" {
   compartment_id = var.compartment_id
   name           = "${var.project_name}-nodes"
   description    = "Nodes may read the tunnel token and exchange reports, nothing else"
-  statements = [
-    "Allow dynamic-group ${oci_identity_dynamic_group.nodes.name} to read secret-bundles ${local.scope} where target.secret.id = '${var.tunnel_secret_id}'",
-    "Allow dynamic-group ${oci_identity_dynamic_group.nodes.name} to manage objects ${local.scope} where target.bucket.name = '${oci_objectstorage_bucket.reports.name}'",
-  ]
+  statements = flatten([for g in oci_identity_dynamic_group.node : [
+    "Allow dynamic-group ${g.name} to read secret-bundles ${local.scope} where target.secret.id = '${var.tunnel_secret_id}'",
+    "Allow dynamic-group ${g.name} to manage objects ${local.scope} where target.bucket.name = '${oci_objectstorage_bucket.reports.name}'",
+  ]])
 }
