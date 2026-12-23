@@ -1,0 +1,94 @@
+name: Hunt for A1 hosts
+
+# Oracle is often out of free A1 hosts. This tries every availability domain
+# every five minutes until both nodes exist, then opens an issue and switches
+# itself off. It also switches itself off on any error other than a full
+# region. To start it again: gh workflow enable hunt.yml
+on:
+  schedule:
+    - cron: "3-59/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hunt # its own group: a waiting run must not push out a waiting apply
+  cancel-in-progress: false
+
+jobs:
+  hunt:
+    name: Hunt
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      actions: write # to switch itself off
+      issues: write # to tell how it ended
+    defaults:
+      run:
+        working-directory: infra/terraform/environments/prod
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # Provider
+      TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      TF_VAR_private_key_path: ${{ github.workspace }}/../oci_api_key.pem
+      TF_VAR_compartment_id: ${{ secrets.OCI_COMPARTMENT_ID }}
+      TF_VAR_oci_region: ${{ vars.OCI_REGION || 'eu-frankfurt-1' }}
+      TF_VAR_ssh_public_key: ${{ vars.OCI_SSH_PUBLIC_KEY }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      # State backend
+      OCI_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      OCI_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      OCI_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      OCI_private_key_path: ${{ github.workspace }}/../oci_api_key.pem
+      OCI_region: ${{ vars.OCI_REGION || 'eu-frankfurt-1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+          terraform_wrapper: false # it would garble the JSON that get-nodes.sh reads
+      - name: Write the OCI API key
+        env:
+          OCI_PRIVATE_KEY_PEM: ${{ secrets.OCI_PRIVATE_KEY_PEM }}
+        run: (umask 077 && printf '%s\n' "$OCI_PRIVATE_KEY_PEM" > "$OCI_private_key_path")
+      - name: Init
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET || 'alexkri-tfstate' }}
+          NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+        run: terraform init -backend-config="bucket=$BUCKET" -backend-config="namespace=$NAMESPACE"
+      - name: Try every availability domain
+        id: try
+        run: |
+          set -o pipefail # not the default here; without it, tee hides the exit code
+          code=0
+          ../../get-nodes.sh | tee result.txt || code=$?
+          cat result.txt >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in
+            0) echo "title=Both nodes are up" >> "$GITHUB_OUTPUT" ;;
+            75) ;; # no free host: the next run tries again
+            *) echo "title=The hunt for A1 hosts stopped on an error" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Report and switch off
+        if: steps.try.outputs.title
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.try.outputs.title }}
+        run: |
+          gh workflow disable hunt.yml
+          {
+            grep '^  node \|^Both\|^Node' result.txt || true
+            echo
+            echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } | gh issue create --title "$TITLE" --body-file -
+      - name: Remove the OCI API key
+        if: always()
+        run: rm -f "$OCI_private_key_path"

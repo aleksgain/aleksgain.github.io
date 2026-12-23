@@ -73,8 +73,9 @@ resource "oci_core_instance" "node" {
   }
 
   lifecycle {
-    # A new Ubuntu image alone must not rebuild a node; unattended-upgrades patches it.
-    ignore_changes = [source_details[0].source_id]
+    # A new Ubuntu image alone must not rebuild a node; unattended-upgrades patches
+    # it. And a node stays in the availability domain that had room for it.
+    ignore_changes = [source_details[0].source_id, availability_domain]
   }
 }
 
@@ -91,7 +92,7 @@ resource "oci_objectstorage_bucket" "reports" {
 }
 
 # Only these instances may read the secret and use the reports bucket. One group
-# per node, so replacing one node never has to wait for the other.
+# and policy per node, so no node ever has to wait for the other.
 resource "oci_identity_dynamic_group" "node" {
   for_each = var.nodes
 
@@ -101,12 +102,14 @@ resource "oci_identity_dynamic_group" "node" {
   matching_rule  = "Any {instance.id = '${oci_core_instance.node[each.key].id}'}"
 }
 
-resource "oci_identity_policy" "nodes" {
+resource "oci_identity_policy" "node" {
+  for_each = oci_identity_dynamic_group.node
+
   compartment_id = var.compartment_id
-  name           = "${var.project_name}-nodes"
-  description    = "Nodes may read the tunnel token and exchange reports, nothing else"
-  statements = flatten([for g in oci_identity_dynamic_group.node : [
-    "Allow dynamic-group ${g.name} to read secret-bundles ${local.scope} where target.secret.id = '${var.tunnel_secret_id}'",
-    "Allow dynamic-group ${g.name} to manage objects ${local.scope} where target.bucket.name = '${oci_objectstorage_bucket.reports.name}'",
-  ]])
+  name           = "${var.project_name}-node-${each.key}"
+  description    = "Node ${each.key} may read the tunnel token and exchange reports, nothing else"
+  statements = [
+    "Allow dynamic-group ${each.value.name} to read secret-bundles ${local.scope} where target.secret.id = '${var.tunnel_secret_id}'",
+    "Allow dynamic-group ${each.value.name} to manage objects ${local.scope} where target.bucket.name = '${oci_objectstorage_bucket.reports.name}'",
+  ]
 }

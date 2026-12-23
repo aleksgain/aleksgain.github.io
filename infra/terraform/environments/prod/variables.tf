@@ -72,6 +72,12 @@ variable "nodes" {
   }
 }
 
+variable "ad_override" {
+  description = "Set by get-nodes.sh while it looks for an availability domain with room"
+  type        = map(number)
+  default     = {}
+}
+
 variable "ssh_public_key" {
   description = "Emergency access only; useless until admin_ssh_cidrs is set"
   type        = string
