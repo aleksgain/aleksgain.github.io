@@ -36,10 +36,10 @@ require_serving() {
   return 1
 }
 
-# The dynamic group depends on its node. Without it, the new node may not read
-# the tunnel token and would never come up.
+# The policy depends on the node. Without it, the new node may not read the
+# tunnel token and would never come up.
 apply_node() {
-  terraform apply -no-color -auto-approve "-target=module.compute.oci_identity_dynamic_group.node[\"$1\"]"
+  terraform apply -no-color -auto-approve "-target=module.compute.oci_identity_policy.node[\"$1\"]"
 }
 
 for _ in 1 2 3 4; do

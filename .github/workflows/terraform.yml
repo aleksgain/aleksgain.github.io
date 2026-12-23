@@ -46,6 +46,7 @@ jobs:
     env: &env
       TF_IN_AUTOMATION: "1"
       TF_INPUT: "0"
+      TF_CLI_ARGS_apply: "-lock-timeout=10m" # hunt.yml may be at work
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       # Provider
       TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
