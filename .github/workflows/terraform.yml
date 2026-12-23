@@ -2,13 +2,13 @@ name: Terraform
 
 # Manual only. Pull requests are validated in CI against mocked providers, so no
 # unreviewed code ever runs with cloud credentials.
+#
+# Two approvals, both on the "production" environment: one releases the secrets
+# to the plan, the other applies exactly the plan you just read. To only plan,
+# reject the second one. If nothing changes, there is no second one.
 on:
   workflow_dispatch:
     inputs:
-      action:
-        type: choice
-        options: [plan, apply]
-        default: plan
       target:
         description: "Replacing nodes? Apply node-a, check it, then node-b"
         type: choice
@@ -23,14 +23,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  terraform:
+  plan:
+    name: Plan
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production # add yourself as required reviewer; holds the secrets
-    defaults:
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+    defaults: &defaults
       run:
         working-directory: infra/terraform/environments/prod
-    env:
+    env: &env
       TF_IN_AUTOMATION: "1"
       TF_INPUT: "0"
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -51,20 +54,26 @@ jobs:
       OCI_private_key_path: ${{ github.workspace }}/../oci_api_key.pem
       OCI_region: ${{ vars.OCI_REGION || 'eu-frankfurt-1' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &setup
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.17.3"
-      - name: Write the OCI API key
+          terraform_wrapper: false # it hides the exit code that says "changes"
+      - &key
+        name: Write the OCI API key
         env:
           OCI_PRIVATE_KEY_PEM: ${{ secrets.OCI_PRIVATE_KEY_PEM }}
         run: (umask 077 && printf '%s\n' "$OCI_PRIVATE_KEY_PEM" > "$OCI_private_key_path")
-      - name: Init
+      - &init
+        name: Init
         env:
           BUCKET: ${{ vars.TF_STATE_BUCKET || 'alexkri-tfstate' }}
           NAMESPACE: ${{ vars.OCI_NAMESPACE }}
         run: terraform init -backend-config="bucket=$BUCKET" -backend-config="namespace=$NAMESPACE"
       - name: Plan
+        id: plan
         env:
           TARGET: ${{ inputs.target }}
         run: |
@@ -73,10 +82,64 @@ jobs:
             node-a) args=('-target=module.compute.oci_core_instance.node["a"]') ;;
             node-b) args=('-target=module.compute.oci_core_instance.node["b"]') ;;
           esac
-          terraform plan -no-color -out=tfplan "${args[@]}"
-      - name: Apply
-        if: inputs.action == 'apply'
-        run: terraform apply -no-color tfplan
-      - name: Remove the OCI API key
+          code=0
+          terraform plan -no-color -detailed-exitcode -out=tfplan "${args[@]}" || code=$?
+          case "$code" in
+            0) echo "changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "changes=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$code" ;;
+          esac
+          # Addresses and totals only; the full plan is in the log above.
+          terraform show -no-color tfplan > plan.txt
+          {
+            echo "### Plan: $TARGET"
+            echo '```'
+            grep -E '^  # .* (will|must) be |^Plan:|^No changes' plan.txt || echo "Only outputs change."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # This repository is public, so its artifacts are too, and a plan file
+      # contains secrets in clear text. The passphrase is a hash of the API key.
+      - name: Encrypt the plan
+        if: steps.plan.outputs.changes == 'true'
+        run: |
+          PASS="$(sha256sum < "$OCI_private_key_path")"
+          export PASS
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PASS -in tfplan -out tfplan.enc
+      - name: Hand the plan to the apply job
+        if: steps.plan.outputs.changes == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: tfplan
+          path: infra/terraform/environments/prod/tfplan.enc
+          if-no-files-found: error
+          retention-days: 3
+      - &cleanup
+        name: Remove the OCI API key and the plan
         if: always()
-        run: rm -f "$OCI_private_key_path"
+        run: rm -f "$OCI_private_key_path" tfplan plan.txt
+
+  apply:
+    name: Apply
+    needs: plan
+    if: needs.plan.outputs.changes == 'true'
+    runs-on: ubuntu-latest
+    environment: production # the gate: waits for approval of the plan above
+    defaults: *defaults
+    env: *env
+    steps:
+      - *checkout
+      - *setup
+      - *key
+      - *init
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: tfplan
+          path: infra/terraform/environments/prod
+      # Terraform refuses this plan if the state has changed since it was made.
+      - name: Apply
+        run: |
+          PASS="$(sha256sum < "$OCI_private_key_path")"
+          export PASS
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in tfplan.enc -out tfplan
+          terraform apply -no-color tfplan
+      - *cleanup

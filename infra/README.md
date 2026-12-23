@@ -27,7 +27,7 @@ Its own state stays local; the bucket is the only thing in it.
 | Secret | `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_PRIVATE_KEY_PEM`, `OCI_COMPARTMENT_ID` |
 | Variable | `OCI_NAMESPACE` (bootstrap output), `OCI_SSH_PUBLIC_KEY`, `OCI_REGION`, `TF_STATE_BUCKET` |
 
-**5. Actions → Terraform → plan, then apply.** Or locally, from `environments/prod`:
+**5. Actions → Terraform.** Approve the plan job, read the plan, then approve the apply job. Reject the second approval to only plan. If an apply fails halfway, start a new run: the old plan is stale. Or locally, from `environments/prod`:
 
 ```bash
 terraform init -backend-config=bucket=alexkri-tfstate \
