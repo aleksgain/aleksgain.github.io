@@ -1,0 +1,82 @@
+name: Terraform
+
+# Manual only. Pull requests are validated in CI against mocked providers, so no
+# unreviewed code ever runs with cloud credentials.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [plan, apply]
+        default: plan
+      target:
+        description: "Replacing nodes? Apply node-a, check it, then node-b"
+        type: choice
+        options: [everything, node-a, node-b]
+        default: everything
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-prod
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # add yourself as required reviewer; holds the secrets
+    defaults:
+      run:
+        working-directory: infra/terraform/environments/prod
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_INPUT: "0"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # Provider
+      TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      TF_VAR_private_key_path: ${{ github.workspace }}/../oci_api_key.pem
+      TF_VAR_compartment_id: ${{ secrets.OCI_COMPARTMENT_ID }}
+      TF_VAR_oci_region: ${{ vars.OCI_REGION || 'eu-frankfurt-1' }}
+      TF_VAR_ssh_public_key: ${{ vars.OCI_SSH_PUBLIC_KEY }}
+      TF_VAR_cloudflare_account_id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      # State backend
+      OCI_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      OCI_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      OCI_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      OCI_private_key_path: ${{ github.workspace }}/../oci_api_key.pem
+      OCI_region: ${{ vars.OCI_REGION || 'eu-frankfurt-1' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+      - name: Write the OCI API key
+        env:
+          OCI_PRIVATE_KEY_PEM: ${{ secrets.OCI_PRIVATE_KEY_PEM }}
+        run: (umask 077 && printf '%s\n' "$OCI_PRIVATE_KEY_PEM" > "$OCI_private_key_path")
+      - name: Init
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET || 'alexkri-tfstate' }}
+          NAMESPACE: ${{ vars.OCI_NAMESPACE }}
+        run: terraform init -backend-config="bucket=$BUCKET" -backend-config="namespace=$NAMESPACE"
+      - name: Plan
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          args=()
+          case "$TARGET" in
+            node-a) args=('-target=module.compute.oci_core_instance.node["a"]') ;;
+            node-b) args=('-target=module.compute.oci_core_instance.node["b"]') ;;
+          esac
+          terraform plan -no-color -out=tfplan "${args[@]}"
+      - name: Apply
+        if: inputs.action == 'apply'
+        run: terraform apply -no-color tfplan
+      - name: Remove the OCI API key
+        if: always()
+        run: rm -f "$OCI_private_key_path"

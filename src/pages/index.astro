@@ -1,43 +1,453 @@
 ---
-// src/pages/index.astro — the unified main page: identity + News in one view.
-// Replaces the old split between / (feed) and /about (stats, certs, resume links).
-import { getCollection } from 'astro:content';
-import Base from '../layouts/Base.astro';
-import TopBar from '../components/TopBar.astro';
-import IdentityPanel from '../components/IdentityPanel.astro';
-import WireFeed from '../components/WireFeed.astro';
-import ScrollToTop from '../components/ScrollToTop.astro';
+import { getPosts } from '../lib/posts';
+import WorkspaceLayout from '../layouts/WorkspaceLayout.astro';
+import ControlRoom from '../components/control/ControlRoom';
+import LiveTopologyControlPlane from '../components/topology/LiveTopologyControlPlane';
+import certifications from '../data/certifications.json';
+import personal from '../data/personal.json';
+import { yearsInTech as calcYears } from '../data/career';
+import { CASE_STUDIES } from '../data/architecture';
+import { pathStats, zoneStats } from '../lib/cloudflare';
+import { commitsLastYear } from '../lib/github';
+import { topologySnippets } from '../lib/infra-source';
+import '../styles/control-room.css';
 
-const entries = await getCollection('blog');
+export const prerender = true;
 
-const posts = await Promise.all(
-  entries
-    .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
-    .map(async (entry) => {
-      const { Content } = await entry.render();
-      return {
-        slug: entry.slug,
-        title: entry.data.title,
-        category: entry.data.category,
-        source: entry.data.source,
-        sourceUrl: entry.data.sourceUrl,
-        pubDate: entry.data.pubDate,
-        tags: entry.data.tags,
-        Content,
-      };
-    })
-);
+const allEntries = await getPosts();
 
-const pageTitle = 'Alex Gain — News';
-const pageDescription =
-  'Dev, Sec, Ops, Infra, Cloud and AI news worth checking, curated by Alex Gain, Senior Cloud Engineer & DevSecOps Specialist.';
+const featuredArticles = allEntries.filter((e) => e.data.type === 'article').slice(0, 2);
+const latestWire = allEntries.filter((e) => e.data.type !== 'article').slice(0, 6);
+const yearsInTech = calcYears();
+const badges = certifications.badges;
+const titles = new Map([
+  ['/', 'Control plane'],
+  ['/wire', 'DevSecOps Wire'],
+  ['/work', 'Architecture case studies'],
+  ['/resume', 'Resume'],
+  ...allEntries.map((e) => [`/blog/${e.id}`, e.data.title] as const),
+]);
+const [commits, zone, paths] = await Promise.all([
+  commitsLastYear(),
+  zoneStats(),
+  pathStats(titles, Astro.site?.hostname ?? 'alexkri.net'),
+]);
+
+const fmtDate = (d: Date) =>
+  d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 ---
-<Base title={pageTitle} description={pageDescription} type="website">
-  <TopBar />
-  <ScrollToTop />
 
-  <div class="shell">
-    <IdentityPanel />
-    <WireFeed posts={posts} />
+<WorkspaceLayout
+  title="Alex Gain — Cloud Architect, Live Control Plane & DevSecOps Wire"
+  description="A static site at the edge with a live, two-node control plane on Oracle Cloud. Architecture case studies, nightly failure drills and the DevSecOps Wire."
+  activeNav="overview"
+>
+  <div class="cp-page">
+    <!-- Swiss Editorial Hero -->
+    <section class="cp-hero">
+      <div class="cp-hero__copy">
+        <div class="mono cp-kicker">
+          01 // PLATFORM &amp; CLOUD ARCHITECT · PRAGUE, CZ · FUNCTIONAL · RESILIENT · DISTRIBUTED
+        </div>
+        <h1 class="serif cp-title">
+          Building resilient cloud infrastructure—<em class="cp-title__em">and breaking it every night.</em>
+        </h1>
+        <p class="cp-lead">
+          {yearsInTech}+ years running production estates across AWS, Azure, GCP, and OCI—from shipboard Kubernetes aboard <em>MS Fram</em> to 30% FinOps turnarounds. This page is static and served from Cloudflare's edge; the telemetry below is live from two ARM64 nodes in Frankfurt. One of them is broken on purpose every night, and the results are public.
+        </p>
+        <div class="cp-cta">
+          <a href="/wire" class="cp-btn cp-btn--primary mono">
+            WIRE &amp; BLOG ({allEntries.length}) →
+          </a>
+          <a href="#drills" class="cp-btn mono">
+            WATCH IT BREAK
+          </a>
+          <a href="/work" class="cp-btn mono">
+            ARCHITECTURE
+          </a>
+          <a href={`mailto:${personal.email}`} class="cp-btn cp-btn--ghost mono">
+            CONTACT ↗
+          </a>
+        </div>
+      </div>
+
+      <div class="cp-stats-card">
+        <div class="cp-stat">
+          <div class="mono cp-stat__val">{yearsInTech}+</div>
+          <div class="mono cp-stat__lbl">YEARS IN TECH</div>
+        </div>
+        <div class="cp-stat">
+          <div class="mono cp-stat__val">{badges.length}</div>
+          <div class="mono cp-stat__lbl">CERTIFICATIONS</div>
+        </div>
+        <div class="cp-stat">
+          <div class="mono cp-stat__val" style="color: var(--accent);">4</div>
+          <div class="mono cp-stat__lbl">CLOUD PLATFORMS</div>
+        </div>
+        <div class="cp-stat">
+          <div class="mono cp-stat__val">{(commits ?? allEntries.length).toLocaleString('en-US')}</div>
+          <div class="mono cp-stat__lbl">{commits === null ? 'POSTS PUBLISHED' : 'COMMITS / YEAR'}</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live topology -->
+    <LiveTopologyControlPlane client:visible snippets={topologySnippets()} />
+
+    <!-- Drill results and live stats -->
+    <section class="cp-section" id="drills">
+      <div class="cp-section__head">
+        <div>
+          <div class="mono cp-kicker">02 // REAL FAULTS, REAL SERVERS</div>
+          <h2 class="serif cp-h2">Broken on purpose, every night</h2>
+        </div>
+      </div>
+      <ControlRoom client:visible zone={zone} paths={paths} />
+    </section>
+
+    <!-- Featured Deep-Dive Articles + Latest Curated Wire -->
+    <section class="cp-section">
+      <div class="cp-section__head">
+        <div>
+          <div class="mono cp-kicker">03 // SIGNAL OVER NOISE · UPDATED DAILY</div>
+          <h2 class="serif cp-h2">Latest from the DevSecOps Wire</h2>
+        </div>
+        <a href="/wire" class="mono cp-link-pill">BROWSE ALL {allEntries.length} →</a>
+      </div>
+
+      {featuredArticles.length > 0 && (
+        <div class="cp-featured-list">
+          {featuredArticles.map((art) => (
+            <a href={`/blog/${art.id}/`} class="cp-featured-card">
+              <div class="cp-featured-card__meta">
+                <span class="mono cp-badge-accent">DEEP DIVE</span>
+                <span class="mono cp-cat-tag">{art.data.category.toUpperCase()}</span>
+                <span class="mono cp-muted">· {fmtDate(art.data.pubDate)}</span>
+              </div>
+              <h3 class="serif cp-featured-card__title">{art.data.title}</h3>
+              {art.data.summary && <p class="cp-featured-card__desc">{art.data.summary}</p>}
+              <div class="cp-featured-card__tags mono">
+                {art.data.tags.map((t) => <span>#{t}</span>)}
+              </div>
+            </a>
+          ))}
+        </div>
+      )}
+
+      <div class="cp-wire-grid">
+        {latestWire.map((p) => {
+          const excerpt = (p.body ?? '').replace(/\s+/g, ' ').trim();
+          return (
+            <article class="cp-wire-card">
+              <div class="cp-wire-card__meta">
+                <span class="mono cp-cat-tag">{p.data.category.toUpperCase()}</span>
+                <span class="cp-wire-card__src">{p.data.source}</span>
+                <span style="flex:1;"></span>
+                <time class="mono cp-muted" datetime={p.data.pubDate.toISOString()}>
+                  {fmtDate(p.data.pubDate)}
+                </time>
+              </div>
+              <h3 class="display cp-wire-card__title">
+                <a href={`/blog/${p.id}/`}>{p.data.title}</a>
+              </h3>
+              <p class="cp-wire-card__body">
+                {excerpt.length > 170 ? `${excerpt.slice(0, 167)}…` : excerpt}
+              </p>
+              <div class="cp-wire-card__foot mono">
+                <a href={`/blog/${p.id}/`}>READ NOTE →</a>
+                {p.data.sourceUrl && (
+                  <a href={p.data.sourceUrl} target="_blank" rel="noopener noreferrer" class="cp-muted">SOURCE ↗</a>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+
+    <!-- Selected Architecture Highlights + Certs -->
+    <section class="cp-section">
+      <div class="cp-section__head">
+        <div>
+          <div class="mono cp-kicker">04 // PRODUCTION TRACK RECORD</div>
+          <h2 class="serif cp-h2">Selected Infrastructure Work</h2>
+        </div>
+        <a href="/work" class="mono cp-link-pill">INTERACTIVE MATRIX →</a>
+      </div>
+
+      <div class="cp-work-grid">
+        {CASE_STUDIES.slice(0, 3).map((cs) => (
+          <a href="/work" class="cp-work-card">
+            <div class="cp-work-card__top">
+              <span class="mono cp-muted">{cs.company.toUpperCase()}</span>
+              <span class="mono cp-impact" style={`color:${cs.accent};border-color:${cs.accent}55;`}>
+                {cs.impactMetric}
+              </span>
+            </div>
+            <h3 class="display cp-work-card__title">{cs.title}</h3>
+            <p class="cp-work-card__desc">{cs.summary}</p>
+          </a>
+        ))}
+      </div>
+
+      <div class="cp-certs">
+        <div class="cp-certs__head">
+          <span class="mono cp-kicker">VERIFIED CREDENTIALS ({badges.length})</span>
+          <a href={`https://www.credly.com/users/${personal.credlyUsername}`} target="_blank" rel="noopener noreferrer" class="mono cp-muted">
+            CREDLY PROFILE ↗
+          </a>
+        </div>
+        <div class="cp-certs__row">
+          {badges.map((b) => (
+            <a href={b.url} target="_blank" rel="noopener noreferrer" title={b.name} class="cp-cert">
+              <img src={b.image_url} alt={b.name} width="38" height="38" loading="lazy" />
+              <span class="cp-cert__name">{b.name}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+    </section>
   </div>
-</Base>
+</WorkspaceLayout>
+
+<style>
+  #drills { scroll-margin-top: 66px; }
+  .cp-page {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 36px;
+  }
+
+  .cp-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(260px, 0.85fr);
+    gap: 22px;
+    align-items: end;
+    padding-bottom: 24px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cp-kicker {
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+    color: var(--ink3);
+  }
+  .cp-title {
+    margin: 10px 0 0;
+    font-size: clamp(36px, 5vw, 56px);
+    line-height: 1.02;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+  .cp-title__em {
+    font-style: italic;
+    color: var(--accent);
+  }
+  .cp-lead {
+    margin: 14px 0 0;
+    font-size: 15px;
+    line-height: 1.65;
+    color: var(--ink2);
+    max-width: 660px;
+  }
+  .cp-cta {
+    margin-top: 20px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .cp-btn {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 13px;
+    border-radius: var(--radius-sm);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    background: var(--card);
+    border: 1px solid var(--line2);
+    color: var(--ink);
+    transition: border-color 0.14s ease, color 0.14s ease;
+  }
+  .cp-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .cp-btn--primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #111110;
+  }
+  .cp-btn--primary:hover { color: #111110; filter: brightness(1.06); }
+  .cp-btn--ghost { background: transparent; color: var(--ink2); }
+
+  .cp-stats-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    background: var(--line);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .cp-stat {
+    padding: 15px 14px;
+    background: var(--card);
+  }
+  .cp-stat__val { font-size: 24px; font-weight: 600; line-height: 1; color: var(--ink); }
+  .cp-stat__lbl { font-size: 9.5px; color: var(--ink3); margin-top: 7px; letter-spacing: 0.08em; }
+
+  .cp-section { display: flex; flex-direction: column; gap: 16px; }
+  .cp-section__head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cp-h2 { margin: 5px 0 0; font-size: 32px; line-height: 1.05; color: var(--ink); }
+  .cp-link-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    padding: 6px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    border: 1px solid var(--line2);
+    color: var(--ink2);
+  }
+  .cp-link-pill:hover { border-color: var(--accent); color: var(--accent); }
+
+  .cp-featured-list { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .cp-featured-card {
+    padding: 20px 22px;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line2);
+    border-left: 3px solid var(--accent);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .cp-featured-card:hover { border-color: var(--accent); }
+  .cp-featured-card__meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cp-badge-accent {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--accent);
+    color: #111110;
+  }
+  .cp-cat-tag {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: var(--bg2);
+    border: 1px solid var(--line2);
+    color: var(--ink2);
+  }
+  .cp-featured-card__title { margin: 2px 0 0; font-size: 28px; line-height: 1.1; color: var(--ink); }
+  .cp-featured-card__desc { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--ink2); max-width: 780px; }
+  .cp-featured-card__tags { display: flex; gap: 10px; font-size: 11px; color: var(--ink3); flex-wrap: wrap; }
+
+  .cp-wire-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 10px;
+  }
+  .cp-wire-card {
+    padding: 16px 17px;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    transition: border-color 0.14s ease;
+  }
+  .cp-wire-card:hover { border-color: var(--line2); }
+  .cp-wire-card__meta { display: flex; align-items: center; gap: 8px; }
+  .cp-wire-card__src { font-size: 12px; font-weight: 600; color: var(--ink2); }
+  .cp-wire-card__title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
+  .cp-wire-card__title a { color: var(--ink); }
+  .cp-wire-card__title a:hover { color: var(--accent); }
+  .cp-wire-card__body { margin: 0; font-size: 13.5px; line-height: 1.58; color: var(--ink2); flex: 1; }
+  .cp-wire-card__foot {
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+  }
+  .cp-wire-card__foot a:first-child { color: var(--ink); font-weight: 600; }
+  .cp-wire-card__foot a:hover { color: var(--accent); }
+
+  .cp-work-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 10px;
+  }
+  .cp-work-card {
+    padding: 17px;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--ink);
+  }
+  .cp-work-card:hover { border-color: var(--accent); }
+  .cp-work-card__top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .cp-impact {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid;
+    background: var(--bg2);
+  }
+  .cp-work-card__title { margin: 2px 0 0; font-size: 17px; font-weight: 600; color: var(--ink); }
+  .cp-work-card__desc { margin: 0; font-size: 13.5px; line-height: 1.56; color: var(--ink2); }
+
+  .cp-certs {
+    padding: 16px;
+    border-radius: var(--radius);
+    background: var(--card);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .cp-certs__head { display: flex; justify-content: space-between; align-items: center; }
+  .cp-certs__row {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  .cp-cert {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 9px;
+    border-radius: var(--radius-sm);
+    background: var(--bg2);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+  }
+  .cp-cert:hover { border-color: var(--accent); color: var(--ink); }
+  .cp-cert img { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
+  .cp-cert__name { font-size: 12px; line-height: 1.3; font-weight: 500; }
+
+  .cp-muted { font-size: 10.5px; color: var(--ink3); }
+
+  @media (max-width: 980px) {
+    .cp-hero { grid-template-columns: 1fr; }
+  }
+</style>

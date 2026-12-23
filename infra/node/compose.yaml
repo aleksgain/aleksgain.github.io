@@ -1,0 +1,71 @@
+# One node of the live control plane. Both nodes run this same file.
+# Nothing publishes a port and nothing mounts the Docker socket.
+name: alexkri
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  # Both nodes are replicas of one tunnel: if either drops, the other serves.
+  cloudflared:
+    <<: *hardening
+    image: cloudflare/cloudflared:2026.12.1
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 run
+    env_file:
+      - path: ./tunnel.env
+        required: false
+    networks: [egress, internal]
+    depends_on: [telemetry-api]
+    mem_limit: 128m
+
+  telemetry-api:
+    <<: *hardening
+    image: ${API_IMAGE:-ghcr.io/aleksgain/alexkri-telemetry:stable}
+    environment:
+      NODE_NAME: ${NODE_NAME:-local}
+      OCI_REGION: ${OCI_REGION:-local}
+      VM_URL: http://victoriametrics:8428
+      DRILL_BROKEN: ${DRILL_BROKEN:-} # set by update.sh during a rollback drill
+    volumes:
+      - ./data:/data:ro
+    networks: [internal]
+    mem_limit: 64m
+
+  victoriametrics:
+    <<: *hardening
+    image: victoriametrics/victoria-metrics:v1.159.0
+    command:
+      - "-storageDataPath=/storage"
+      - "-retentionPeriod=30d"
+      - "-promscrape.config=/etc/scrape.yml"
+      - "-memory.allowedPercent=40"
+    volumes:
+      - vm_data:/storage
+      - ./scrape.yml:/etc/scrape.yml:ro
+    networks: [internal]
+    mem_limit: 256m
+
+  node-exporter:
+    <<: *hardening
+    image: prom/node-exporter:v1.13.1
+    command:
+      - "--collector.disable-defaults"
+      - "--collector.cpu"
+      - "--collector.meminfo"
+      - "--collector.loadavg"
+    networks: [internal]
+    mem_limit: 48m
+
+networks:
+  egress:
+  internal:
+    internal: true
+
+volumes:
+  vm_data:

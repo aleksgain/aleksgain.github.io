@@ -1,0 +1,658 @@
+---
+// src/layouts/WorkspaceLayout.astro — Swiss Instrument Control Plane shell.
+// Crisp 1px hairlines, matte stepped warm-carbon surfaces, ⌘B rail, ⌘K command bar.
+import { getPosts } from '../lib/posts';
+import Base from './Base.astro';
+import CommandPalette from '../components/workspace/CommandPalette';
+import personal from '../data/personal.json';
+
+interface Props {
+  title: string;
+  description?: string;
+  type?: 'website' | 'profile' | 'article';
+  canonicalUrl?: string;
+  activeNav?: 'overview' | 'wire' | 'work' | 'resume';
+}
+
+const {
+  title,
+  description,
+  type = 'website',
+  canonicalUrl,
+  activeNav = 'overview',
+} = Astro.props;
+
+const allPosts = await getPosts();
+const wireCount = allPosts.length;
+const articleCount = allPosts.filter((p) => p.data.type === 'article').length;
+
+const navItems = [
+  { id: 'overview', href: '/', label: 'Control Plane', badge: '2×A1', num: '01' },
+  { id: 'wire', href: '/wire', label: 'Wire & Blog', badge: String(wireCount), num: '02' },
+  { id: 'work', href: '/work', label: 'Architecture', badge: '06', num: '03' },
+  { id: 'resume', href: '/resume', label: 'Resume / CV', badge: 'PDF', num: '04' },
+] as const;
+
+const socials = [
+  { name: 'GitHub', href: `https://github.com/${personal.githubUsername}` },
+  { name: 'LinkedIn', href: `https://www.linkedin.com/in/${personal.linkedInUsername}` },
+  { name: 'Credly', href: `https://www.credly.com/users/${personal.credlyUsername}` },
+  { name: 'RSS', href: '/rss.xml' },
+];
+---
+
+<Base title={title} description={description} type={type} canonicalUrl={canonicalUrl}>
+  <div class="ws-root" data-ws-root>
+    <!-- Top Swiss Instrument Telemetry Bar -->
+    <header class="ws-top no-print">
+      <div class="ws-top__left">
+        <button
+          type="button"
+          class="ws-icon-btn"
+          data-sidebar-toggle
+          aria-label="Toggle workspace sidebar (Cmd+B)"
+          title="Toggle sidebar (⌘B)"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" />
+            <path d="M9 3v18" />
+          </svg>
+        </button>
+
+        <a href="/" class="ws-brand">
+          <span class="ws-brand__dot" aria-hidden="true"></span>
+          <span class="ws-brand__name mono">ALEXKRI.NET</span>
+          <span class="ws-brand__env mono ws-hide-sm">PAGES + 2×A1</span>
+        </a>
+      </div>
+
+      <div class="ws-top__center">
+        <button type="button" class="ws-cmd-trigger" data-open-cmd aria-label="Open command palette (Cmd+K)">
+          <span class="ws-cmd-trigger__text mono">Search {wireCount} wire entries, nodes, or commands…</span>
+          <kbd class="mono">⌘K</kbd>
+        </button>
+      </div>
+
+      <div class="ws-top__right">
+        <a href="/#drills" class="ws-pill mono" title="Built to stay inside the free tiers">
+          <span class="ws-pill__dot"></span>
+          <span data-top-cost>$0.00/MO</span>
+        </a>
+        <span class="ws-pill ws-pill--muted mono ws-hide-sm" data-top-host>
+          0 INGRESS RULES
+        </span>
+        <button
+          type="button"
+          class="ws-icon-btn"
+          data-theme-toggle
+          aria-label="Toggle theme"
+          title="Toggle Carbon / Paper theme"
+        >☀</button>
+      </div>
+    </header>
+
+    <div class="ws-body">
+      <div class="ws-backdrop no-print" data-sidebar-backdrop hidden></div>
+
+      <!-- Left Workspace Rail -->
+      <aside class="ws-rail no-print" data-sidebar aria-label="Workspace navigation">
+        <div class="ws-profile">
+          <img
+            src={`https://github.com/${personal.githubUsername}.png`}
+            alt="Alex Gain"
+            width="40"
+            height="40"
+            class="ws-profile__img"
+          />
+          <div class="ws-profile__meta">
+            <div class="ws-profile__name display">Alex Gain</div>
+            <div class="ws-profile__role mono">Cloud Architect · IC</div>
+          </div>
+        </div>
+
+        <div class="ws-divider"></div>
+
+        <div class="ws-section-label mono">INDEX</div>
+        <nav class="ws-nav">
+          {navItems.map((item) => (
+            <a
+              href={item.href}
+              class:list={['ws-nav__item', { 'ws-nav__item--active': activeNav === item.id }]}
+            >
+              <span class="ws-nav__num mono">{item.num}</span>
+              <span class="ws-nav__label">{item.label}</span>
+              <span class:list={['ws-nav__badge mono', { 'ws-nav__badge--live': item.badge === 'LIVE' }]}>
+                {item.badge}
+              </span>
+            </a>
+          ))}
+        </nav>
+
+        <div class="ws-divider"></div>
+
+        <!-- Live readout from whichever node answers -->
+        <div class="ws-telemetry-box">
+          <div class="ws-telemetry-box__head">
+            <span class="ws-section-label mono" style="margin:0;padding:0;">TELEMETRY</span>
+            <span class="ws-telemetry-box__mode mono" data-rail-source>CONNECTING</span>
+          </div>
+          <div class="ws-metric-row">
+            <span class="mono">CPU</span>
+            <span class="mono ws-metric-val" data-rail-cpu>—</span>
+          </div>
+          <div class="ws-bar"><div class="ws-bar__fill" data-rail-cpu-bar style="width: 0;"></div></div>
+          <div class="ws-metric-row" style="margin-top:9px;">
+            <span class="mono">RAM</span>
+            <span class="mono ws-metric-val" data-rail-mem>—</span>
+          </div>
+          <div class="ws-bar"><div class="ws-bar__fill ws-bar__fill--brass" data-rail-mem-bar style="width: 0;"></div></div>
+          <div class="ws-telemetry-box__foot mono">
+            <span data-rail-containers>—</span>
+            <span data-rail-region></span>
+          </div>
+        </div>
+
+        <div class="ws-counts mono">
+          <span>WIRE <strong>{wireCount - articleCount}</strong></span>
+          <span>ARTICLES <strong>{articleCount}</strong></span>
+        </div>
+
+        <div class="ws-rail__spacer"></div>
+
+        <div class="ws-socials">
+          {socials.map((s) => (
+            <a
+              href={s.href}
+              target={s.href.startsWith('http') ? '_blank' : undefined}
+              rel={s.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+              class="ws-social mono"
+            >
+              {s.name}
+            </a>
+          ))}
+        </div>
+
+        <div class="ws-rail__foot mono">
+          PRAGUE, CZ · <a href={`mailto:${personal.email}`}>{personal.email}</a>
+        </div>
+      </aside>
+
+      <!-- Main Workspace Canvas -->
+      <main class="ws-main dot-grid">
+        <slot />
+      </main>
+    </div>
+
+    <CommandPalette client:idle />
+  </div>
+</Base>
+
+<script is:inline>
+  (function () {
+    var root = document.querySelector('[data-ws-root]');
+    var backdrop = document.querySelector('[data-sidebar-backdrop]');
+    if (!root) return;
+
+    function isMobile() { return window.innerWidth < 960; }
+
+    try {
+      if (!isMobile() && localStorage.getItem('ws-sidebar-collapsed') === '1') {
+        root.classList.add('ws-collapsed');
+      }
+    } catch (e) {}
+
+    function toggleSidebar() {
+      if (isMobile()) {
+        var open = root.classList.toggle('ws-mobile-open');
+        if (backdrop) backdrop.hidden = !open;
+      } else {
+        var collapsed = root.classList.toggle('ws-collapsed');
+        try { localStorage.setItem('ws-sidebar-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+      }
+    }
+
+    window.__toggleSidebar = toggleSidebar;
+
+    document.querySelectorAll('[data-sidebar-toggle]').forEach(function (btn) {
+      btn.addEventListener('click', toggleSidebar);
+    });
+
+    if (backdrop) {
+      backdrop.addEventListener('click', function () {
+        root.classList.remove('ws-mobile-open');
+        backdrop.hidden = true;
+      });
+    }
+
+    document.addEventListener('keydown', function (e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    });
+
+  })();
+</script>
+
+<script>
+  import { ageLabel, getState, statusLabel, subscribe } from '../lib/telemetry';
+
+  const box = document.querySelector<HTMLElement>('.ws-telemetry-box');
+  const el = (name: string) => document.querySelector<HTMLElement>(`[data-rail-${name}]`);
+
+  function render() {
+    const state = getState();
+    const s = state.snapshot;
+    const text = (name: string, value: string) => {
+      const node = el(name);
+      if (node) node.textContent = value;
+    };
+    const bar = (name: string, pct: number | null) => {
+      const node = el(name);
+      if (node) node.style.width = `${Math.min(100, pct ?? 0)}%`;
+    };
+    box?.classList.toggle('ws-telemetry-box--offline', state.phase === 'offline');
+    text('source', statusLabel(state));
+    text('cpu', s?.cpuPercent != null ? `${s.cpuPercent.toFixed(1)}%` : '—');
+    bar('cpu-bar', s?.cpuPercent ?? null);
+    const mem = s?.memoryUsedMb != null && s.memoryTotalMb ? (s.memoryUsedMb / s.memoryTotalMb) * 100 : null;
+    text('mem', mem !== null ? `${s!.memoryUsedMb} / ${s!.memoryTotalMb}M` : '—');
+    bar('mem-bar', mem);
+    text('containers', s ? `${s.services.filter((x) => x.state === 'up').length}/${s.services.length} up` : '—');
+    text('region', state.phase === 'offline' ? ageLabel(state) : (s?.region ?? ''));
+  }
+
+  subscribe(render);
+  render();
+  setInterval(render, 30_000); // keeps the "last seen" age moving
+</script>
+
+<style>
+  .ws-root {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ws-top {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: 50px;
+    padding: 0 14px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    background: color-mix(in oklab, var(--bg) 92%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .ws-top__left, .ws-top__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ws-top__center {
+    display: flex;
+    justify-content: center;
+  }
+
+  .ws-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--ink);
+  }
+  .ws-brand:hover { color: var(--ink); }
+  .ws-brand__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--green);
+    animation: pulseGlow 2.6s ease-in-out infinite;
+  }
+  .ws-brand__name {
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+  }
+  .ws-brand__env {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+    background: var(--card);
+  }
+
+  .ws-icon-btn {
+    cursor: pointer;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink2);
+    display: grid;
+    place-items: center;
+    transition: border-color 0.14s ease, color 0.14s ease;
+  }
+  .ws-icon-btn:hover {
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+
+  .ws-cmd-trigger {
+    cursor: pointer;
+    width: 100%;
+    max-width: 440px;
+    height: 32px;
+    padding: 0 8px 0 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--line);
+    background: var(--bg2);
+    color: var(--ink3);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11.5px;
+    transition: border-color 0.14s ease, color 0.14s ease;
+  }
+  .ws-cmd-trigger:hover {
+    border-color: var(--line2);
+    color: var(--ink2);
+  }
+  .ws-cmd-trigger__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ws-cmd-trigger kbd {
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--card);
+    border: 1px solid var(--line2);
+    color: var(--ink2);
+  }
+
+  .ws-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: var(--radius-sm);
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    border: 1px solid color-mix(in oklab, var(--green) 40%, var(--line));
+    background: color-mix(in oklab, var(--green) 8%, var(--card));
+    color: var(--green);
+  }
+  .ws-pill__dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--green);
+  }
+  .ws-pill--muted {
+    border-color: var(--line);
+    background: var(--card);
+    color: var(--ink2);
+  }
+
+  .ws-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 256px minmax(0, 1fr);
+    transition: grid-template-columns 0.18s ease;
+  }
+
+  .ws-root.ws-collapsed .ws-body {
+    grid-template-columns: 0px minmax(0, 1fr);
+  }
+  .ws-root.ws-collapsed .ws-rail {
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+    padding-left: 0;
+    padding-right: 0;
+    border-right-color: transparent;
+  }
+
+  .ws-rail {
+    position: sticky;
+    top: 50px;
+    height: calc(100vh - 50px);
+    overflow-y: auto;
+    padding: 16px 12px 14px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    transition: opacity 0.15s ease;
+  }
+
+  .ws-profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px;
+  }
+  .ws-profile__img {
+    width: 38px;
+    height: 38px;
+    border-radius: var(--radius-sm);
+    object-fit: cover;
+    border: 1px solid var(--line2);
+    filter: grayscale(12%);
+  }
+  .ws-profile__name {
+    font-weight: 600;
+    font-size: 14.5px;
+    color: var(--ink);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+  .ws-profile__role {
+    font-size: 10px;
+    color: var(--ink3);
+    margin-top: 2px;
+    letter-spacing: 0.03em;
+  }
+
+  .ws-section-label {
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    color: var(--ink3);
+    padding: 0 6px;
+  }
+
+  .ws-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ws-nav__item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 8px;
+    border-radius: var(--radius-sm);
+    color: var(--ink2);
+    font-size: 13px;
+    font-weight: 500;
+    border: 1px solid transparent;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .ws-nav__item:hover {
+    background: var(--card);
+    color: var(--ink);
+  }
+  .ws-nav__item--active {
+    background: var(--card);
+    border-color: var(--line2);
+    border-left: 2px solid var(--accent);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .ws-nav__num {
+    font-size: 10px;
+    color: var(--ink3);
+    width: 18px;
+  }
+  .ws-nav__item--active .ws-nav__num {
+    color: var(--accent);
+  }
+  .ws-nav__label { flex: 1; }
+  .ws-nav__badge {
+    font-size: 9.5px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--bg2);
+    color: var(--ink3);
+    border: 1px solid var(--line);
+  }
+  .ws-nav__badge--live {
+    color: var(--green);
+    border-color: color-mix(in oklab, var(--green) 38%, var(--line));
+    background: color-mix(in oklab, var(--green) 10%, transparent);
+  }
+
+  .ws-divider {
+    height: 1px;
+    background: var(--line);
+  }
+
+  .ws-telemetry-box--offline .ws-metric-val, .ws-telemetry-box--offline .ws-bar { opacity: 0.5; }
+  .ws-telemetry-box--offline .ws-telemetry-box__mode { color: var(--accent); }
+  .ws-telemetry-box {
+    padding: 11px;
+    border-radius: var(--radius);
+    background: var(--bg2);
+    border: 1px solid var(--line);
+  }
+  .ws-telemetry-box__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 9px;
+  }
+  .ws-telemetry-box__mode {
+    font-size: 9.5px;
+    color: var(--green);
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid color-mix(in oklab, var(--green) 35%, var(--line));
+  }
+  .ws-metric-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--ink3);
+    margin-bottom: 4px;
+  }
+  .ws-metric-val { color: var(--ink); }
+  .ws-bar {
+    height: 4px;
+    border-radius: 1px;
+    background: var(--card2);
+    overflow: hidden;
+  }
+  .ws-bar__fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.45s ease;
+  }
+  .ws-bar__fill--brass {
+    background: var(--cyan);
+  }
+  .ws-telemetry-box__foot {
+    margin-top: 9px;
+    padding-top: 7px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    font-size: 9.5px;
+    color: var(--ink3);
+  }
+
+  .ws-counts {
+    display: flex;
+    justify-content: space-between;
+    padding: 2px 4px;
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    color: var(--ink3);
+  }
+  .ws-counts strong { color: var(--ink2); font-weight: 600; }
+
+  .ws-rail__spacer { flex: 1; }
+
+  .ws-socials {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .ws-social {
+    text-align: center;
+    font-size: 10.5px;
+    padding: 6px 4px;
+    border-radius: var(--radius-sm);
+    background: var(--card);
+    border: 1px solid var(--line);
+    color: var(--ink2);
+  }
+  .ws-social:hover {
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+
+  .ws-rail__foot {
+    font-size: 10px;
+    color: var(--ink3);
+    padding: 2px 2px 0;
+    letter-spacing: 0.02em;
+  }
+
+  .ws-main {
+    min-width: 0;
+    padding: 28px 34px 76px;
+  }
+
+  .ws-backdrop {
+    position: fixed;
+    inset: 50px 0 0 0;
+    background: rgba(10, 10, 9, 0.72);
+    backdrop-filter: blur(3px);
+    z-index: 34;
+  }
+
+  @media (max-width: 959px) {
+    .ws-body {
+      grid-template-columns: minmax(0, 1fr) !important;
+    }
+    .ws-rail {
+      position: fixed;
+      top: 50px;
+      left: 0;
+      width: 266px;
+      z-index: 35;
+      transform: translateX(-104%);
+      transition: transform 0.18s ease;
+    }
+    .ws-root.ws-mobile-open .ws-rail {
+      transform: translateX(0);
+    }
+    .ws-main {
+      padding: 20px 16px 56px;
+    }
+    .ws-hide-sm { display: none; }
+    .ws-cmd-trigger__text { max-width: 140px; }
+  }
+</style>

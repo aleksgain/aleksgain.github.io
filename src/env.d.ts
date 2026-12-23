@@ -1,8 +1,14 @@
 /// <reference path="../.astro/types.d.ts" />
 interface ImportMetaEnv {
-  readonly GITHUB_TOKEN: string;
+  /** Telemetry API origin. Defaults to https://api.alexkri.net. */
+  readonly PUBLIC_API_BASE?: string;
 }
 
 interface ImportMeta {
   readonly env: ImportMetaEnv;
-} 
+}
+
+interface Window {
+  __toggleTheme?: () => void;
+  __toggleSidebar?: () => void;
+}

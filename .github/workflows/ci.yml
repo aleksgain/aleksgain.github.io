@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Site (typecheck, tests, static build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+      - name: Pages needs index.html at the root of dist
+        run: test -f dist/index.html
+
+  api:
+    name: Telemetry API (vet, race tests, arm64 build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/telemetry-api
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/telemetry-api/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null .
+
+  drills:
+    name: Drill rehearsal (two real node stacks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: sudo infra/node/test/rehearse.sh
+
+  infra:
+    name: Terraform and node scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: "1.17.3"
+      - run: shellcheck -x infra/node/*.sh infra/node/test/rehearse.sh infra/node/test/fake-oci
+      - run: docker compose -f infra/node/compose.yaml config --quiet
+      - run: terraform fmt -check -recursive infra/terraform
+      - name: Validate bootstrap
+        working-directory: infra/terraform/bootstrap
+        run: terraform init -backend=false && terraform validate
+      - name: Validate and test prod against mocked providers
+        working-directory: infra/terraform/environments/prod
+        run: terraform init -backend=false && terraform validate && terraform test

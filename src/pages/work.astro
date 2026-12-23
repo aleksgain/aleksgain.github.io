@@ -1,0 +1,36 @@
+---
+import WorkspaceLayout from '../layouts/WorkspaceLayout.astro';
+import ArchitectureShowcase from '../components/work/ArchitectureShowcase';
+
+export const prerender = true;
+---
+
+<WorkspaceLayout
+  title="Architecture & Case Studies — Alex Gain"
+  description="Interactive cloud architecture portfolio across AWS, Azure, GCP, OCI, and shipboard Kubernetes."
+  activeNav="work"
+>
+  <div class="work-page">
+    <header class="work-head">
+      <div class="mono work-kicker">03 // ARCHITECT-LEVEL SCOPE · HANDS-ON IC</div>
+      <h1 class="serif work-title">Cloud &amp; Platform Architecture</h1>
+      <p class="work-sub">
+        Real production systems designed and shipped end-to-end. Hover any cloud platform or practice below to cross-highlight matching case studies.
+      </p>
+    </header>
+
+    <ArchitectureShowcase client:load />
+  </div>
+</WorkspaceLayout>
+
+<style>
+  .work-page { max-width: 1180px; margin: 0 auto; }
+  .work-head {
+    margin-bottom: 20px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .work-kicker { font-size: 10.5px; letter-spacing: 0.1em; color: var(--ink3); }
+  .work-title { margin: 6px 0 0; font-size: clamp(32px, 4.4vw, 46px); line-height: 1.05; color: var(--ink); }
+  .work-sub { margin: 8px 0 0; font-size: 14.5px; color: var(--ink2); max-width: 680px; }
+</style>

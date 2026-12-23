@@ -1,0 +1,299 @@
+import React, { useEffect, useState } from 'react';
+import knownProbes from '../../../services/telemetry-api/probes.json';
+import type { PathStats, ZoneStats } from '../../lib/cloudflare';
+import { FAULT, PREDICTED_GAP, outcome, runs, type Drill, type Evidence, type NodeSummary, type Observation, type ProbeCount, type Verdict } from '../../lib/evidence';
+import { formatDuration } from '../../lib/telemetry';
+import { useEvidence } from '../../lib/useEvidence';
+import { useTelemetry } from '../../lib/useTelemetry';
+
+const MIN_SAMPLES = 20;
+const HOPING = new Map(knownProbes.map((p) => [p.path, p.hoping]));
+const MARK: Record<Verdict, { icon: string; label: string; color: string }> = {
+  passed: { icon: '✓', label: 'As predicted', color: 'var(--green)' },
+  failed: { icon: '✕', label: 'Worse than predicted', color: 'var(--red)' },
+  inconclusive: { icon: '?', label: 'No verdict', color: 'var(--ink3)' },
+  skipped: { icon: '–', label: 'Called off', color: 'var(--ink3)' },
+};
+
+const num = (n: number) => n.toLocaleString('en-GB');
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const ms = (v: number | null) => (v === null ? '—' : `${v < 10 ? v.toFixed(1) : Math.round(v)} ms`);
+
+/** Three lanes, so who answered is readable by position as well as by colour. */
+function Strip({ o }: { o: Observation }) {
+  const lanes = [
+    { marks: 'a', label: 'Node A', color: 'var(--node-a)' },
+    { marks: 'b', label: 'Node B', color: 'var(--node-b)' },
+    { marks: 'x!', label: 'Failed', color: 'var(--red)' },
+  ];
+  const n = o.timeline.length;
+  const all = runs(o.timeline);
+  const secondsAt = (probe: number) => Math.round(((probe - o.faultAtProbe) * o.intervalMs) / 1000);
+  const ticks = [0, o.faultAtProbe, Math.round((o.faultAtProbe + n) / 2), n - 1];
+  return (
+    <div className="cr-strip">
+      {lanes.map((lane) => (
+        <div key={lane.label} className="cr-lane">
+          <span className="mono cr-lane__label"><i style={{ background: lane.color }} />{lane.label}</span>
+          <svg viewBox={`0 0 ${n} 10`} preserveAspectRatio="none" role="img" aria-label={`${lane.label}: ${[...o.timeline].filter((c) => lane.marks.includes(c)).length} of ${n} requests`}>
+            <rect width={n} height="10" fill="var(--bg2)" />
+            {all.filter((r) => lane.marks.includes(r.mark)).map((r) => (
+              <rect key={r.start} x={r.start} width={r.length} height="10" fill={lane.color}>
+                <title>{`${secondsAt(r.start)} s: ${r.length} request${r.length > 1 ? 's' : ''}${r.mark === '!' ? ' served by the broken release' : ''}`}</title>
+              </rect>
+            ))}
+            <line x1={o.faultAtProbe} x2={o.faultAtProbe} y1="0" y2="10" stroke="var(--ink)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          </svg>
+        </div>
+      ))}
+      <div className="mono cr-ticks" aria-hidden="true">
+        {ticks.map((t, i) => (
+          <span key={i} style={{ left: `${(t / Math.max(1, n)) * 100}%` }}>{i === 1 ? 'BROKEN' : `${secondsAt(t) > 0 ? '+' : ''}${secondsAt(t)} s`}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One bar per night. Height is the longest gap; picking a bar opens that night. */
+function Nights({ drills, shown, onPick }: { drills: Drill[]; shown: string; onPick: (id: string) => void }) {
+  const nights = [...drills].reverse();
+  const max = Math.max(5, ...nights.map((d) => d.observation?.longestGapSeconds ?? 0));
+  return (
+    <div className="cr-nights">
+      <div className="cr-nights__bars" role="group" aria-label="Nights, oldest first">
+        {nights.map((d) => {
+          const gap = d.observation?.longestGapSeconds ?? null;
+          const m = MARK[d.verdict];
+          return (
+            <button
+              key={d.id}
+              type="button"
+              aria-pressed={d.id === shown}
+              aria-label={`${day(d.id)}, ${FAULT[d.kind].label} on node ${d.victim.toUpperCase()}: ${m.label}${gap === null ? '' : `, longest gap ${gap} s`}`}
+              title={`${day(d.id)} · ${FAULT[d.kind].label} · ${gap === null ? m.label : `${gap} s`}`}
+              onClick={() => onPick(d.id)}
+            >
+              <span className="cr-nights__track">
+                <i style={{ height: gap === null ? 0 : `max(2px, ${(gap / max) * 100}%)`, background: m.color }} />
+              </span>
+              <span aria-hidden="true" style={{ color: m.color }}>{m.icon}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="cr-dim">Longest gap each night, up to {max} s. Pick a night to replay it.</p>
+    </div>
+  );
+}
+
+function Countdown({ next }: { next: Evidence['nextDrill'] }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Math.max(0, Math.floor((Date.parse(next.at) - now) / 1000));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    <div className="cr-next">
+      <div className="mono cr-next__time" role="timer">{pad(Math.floor(left / 3600))}:{pad(Math.floor(left / 60) % 60)}:{pad(left % 60)}</div>
+      <div className="cr-dim">until I {FAULT[next.kind].next(next.victim.toUpperCase())}</div>
+    </div>
+  );
+}
+
+function Drills({ e }: { e: Evidence }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const d = e.drills.find((x) => x.id === picked) ?? e.drills.find((x) => x.observation) ?? e.drills[0];
+  const o = d?.observation ?? null;
+  return (
+    <div className="cr-card cr-drill">
+      <div className="cr-drill__top">
+        <div>
+          {d ? (
+            <>
+              <div className="cr-dim">{day(d.id)}, 02:20 UTC</div>
+              <h3 className="serif cr-story">{FAULT[d.kind].did(d.victim.toUpperCase())}.</h3>
+              <p className="cr-outcome">{outcome(d)}</p>
+            </>
+          ) : (
+            <>
+              <h3 className="serif cr-story">Nothing has been broken yet.</h3>
+              <p className="cr-outcome">The first drill is on the clock.</p>
+            </>
+          )}
+        </div>
+        <Countdown next={e.nextDrill} />
+      </div>
+      {d && o && (
+        <>
+          <Strip o={o} />
+          <dl className="cr-facts">
+            <div><dt>Longest gap</dt><dd>{o.longestGapSeconds} s</dd></div>
+            <div><dt>Predicted at most</dt><dd>{PREDICTED_GAP[d.kind]} s</dd></div>
+            <div><dt>Node back after</dt><dd>{d.victimBackSeconds === null ? '—' : `${d.victimBackSeconds} s`}</dd></div>
+            <div><dt>Verdict</dt><dd><span aria-hidden="true" style={{ color: MARK[d.verdict].color }}>{MARK[d.verdict].icon}</span> {MARK[d.verdict].label}</dd></div>
+          </dl>
+        </>
+      )}
+      {d && e.drills.length > 1 && <Nights drills={e.drills} shown={d.id} onPick={setPicked} />}
+    </div>
+  );
+}
+
+function Card({ title, lead, children }: { title: string; lead: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <article className="cr-card">
+      <h3 className="serif cr-h">{title}</h3>
+      <p className="cr-lead">{lead}</p>
+      {children}
+    </article>
+  );
+}
+
+function BreakIns({ api, site }: { api: ProbeCount[]; site: ProbeCount[] }) {
+  const [source, setSource] = useState<'site' | 'api'>(site.length > 0 ? 'site' : 'api');
+  const both = site.length > 0 && api.length > 0;
+  const list = source === 'site' && site.length > 0 ? site : api.length > 0 ? api : site;
+  const total = list.reduce((sum, p) => sum + p.count, 0);
+  const named = list.filter((p) => p.path).slice(0, 7);
+  const max = Math.max(1, ...named.map((p) => p.count));
+  return (
+    <Card title="Break-in attempts" lead={<><strong>{num(total)}</strong> requests {list === site ? 'in 24 hours' : 'in 7 days'} for things that were never here.</>}>
+      {both && (
+        <div className="cr-toggle" role="group" aria-label="Where">
+          {(['site', 'api'] as const).map((s) => (
+            <button key={s} type="button" aria-pressed={source === s} onClick={() => setSource(s)}>{s === 'site' ? 'Website' : 'API'}</button>
+          ))}
+        </div>
+      )}
+      <ol className="cr-rows">
+        {named.map((p) => (
+          <li key={p.path}>
+            <span className="mono cr-path">{p.path}</span>
+            <span className="cr-num">{num(p.count)}</span>
+            <span className="cr-dim">hoping for {HOPING.get(p.path) ?? 'something'}</span>
+            <span className="cr-bar"><i style={{ width: `${(p.count / max) * 100}%` }} /></span>
+          </li>
+        ))}
+      </ol>
+      {named.length === 0 && <p className="cr-dim">Nothing from the usual list, just odd guesses.</p>}
+    </Card>
+  );
+}
+
+function Pages({ paths, zone }: { paths: PathStats; zone: ZoneStats | null }) {
+  const max = Math.max(1, ...paths.pages.map((p) => p.requests));
+  return (
+    <Card
+      title="Most requested"
+      lead={zone ? <>Pages people opened in the last 24 hours. The whole domain took <strong>{num(zone.requests)}</strong> requests this week, {zone.cachedPct}% from cache.</> : 'Pages people opened in the last 24 hours.'}
+    >
+      <ol className="cr-rows">
+        {paths.pages.map((p) => (
+          <li key={p.path}>
+            <a href={p.path} className="cr-page">{p.title}</a>
+            <span className="cr-num">{num(p.requests)}</span>
+            <span className="cr-bar"><i style={{ width: `${(p.requests / max) * 100}%` }} /></span>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+function Latency({ rows }: { rows: Evidence['latency'] }) {
+  const { latencyMs } = useTelemetry();
+  const [colo, setColo] = useState<string | null>(null);
+  useEffect(() => {
+    // Cloudflare answers this path itself and names the location serving you.
+    fetch('/cdn-cgi/trace')
+      .then((r) => (r.ok ? r.text() : ''))
+      .then((t) => setColo(/^colo=([A-Z]{3})$/m.exec(t)?.[1] ?? null))
+      .catch(() => {});
+  }, []);
+  const top = rows.slice(0, 7);
+  const mine = rows.find((r) => r.colo === colo);
+  if (mine && !top.includes(mine)) top[top.length - 1] = mine;
+  const max = Math.max(1, latencyMs ?? 0, ...top.map((r) => r.p95Ms ?? 0));
+  const comparison =
+    latencyMs !== null && mine?.p50Ms != null && mine.samples >= MIN_SAMPLES
+      ? latencyMs <= mine.p50Ms ? ', faster than most visitors there' : ', slower than most visitors there'
+      : '';
+  return (
+    <Card
+      title="How fast it answers"
+      lead={latencyMs !== null
+        ? <>Your last request took <strong>{ms(latencyMs)}</strong>{colo ? ` through ${colo}` : ''}{comparison}. Everyone else, last 7 days:</>
+        : 'Time to first byte in visitors’ browsers over 7 days, by Cloudflare location.'}
+    >
+      <ol className="cr-rows cr-rows--lat">
+        {top.map((r) => (
+          <li key={r.colo} className={r.samples < MIN_SAMPLES ? 'cr-thin' : undefined}>
+            <span className="mono">{r.colo}{r.colo === colo && <em> you</em>}</span>
+            <span className="cr-range" title={`p50 ${ms(r.p50Ms)}, p95 ${ms(r.p95Ms)}, ${r.samples} samples`}>
+              <span style={{ left: `${((r.p50Ms ?? 0) / max) * 100}%`, right: `${100 - ((r.p95Ms ?? 0) / max) * 100}%` }} />
+              <i style={{ left: `${((r.p50Ms ?? 0) / max) * 100}%` }} />
+              {r.colo === colo && latencyMs !== null && <b style={{ left: `${(latencyMs / max) * 100}%` }} />}
+            </span>
+            <span className="cr-num">{ms(r.p50Ms)}</span>
+            <span className="cr-dim">{r.samples < MIN_SAMPLES ? `only ${r.samples}` : `n ${num(r.samples)}`}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="cr-dim">Dot is the median, line runs to the 95th percentile{colo && latencyMs !== null ? ', tick is you' : ''}.</p>
+    </Card>
+  );
+}
+
+function Work({ nodes }: { nodes: NodeSummary[] }) {
+  const max = Math.max(1, ...nodes.flatMap((n) => n.hourlyRequests ?? []));
+  const total = (n: NodeSummary) => (n.hourlyRequests ?? []).reduce((a, b) => a + b, 0);
+  const all = nodes.reduce((sum, n) => sum + total(n), 0);
+  return (
+    <Card title="Who did the work" lead={<><strong>{num(all)}</strong> API requests in 24 hours. Cloudflare picks the node, I only watch.</>}>
+      {nodes.map((n) => {
+        const color = n.node === 'a' ? 'var(--node-a)' : 'var(--node-b)';
+        const h = n.hourlyRequests ?? [];
+        return (
+          <div key={n.node} className="cr-work">
+            <div className="cr-work__head">
+              <strong><i style={{ background: color }} />Node {n.node.toUpperCase()}</strong>
+              <span className="cr-dim">{n.stale ? 'silent for ' + formatDuration((Date.now() - Date.parse(n.generatedAt)) / 1000) : all > 0 ? `${Math.round((total(n) / all) * 100)}%` : ''}</span>
+            </div>
+            <div className="cr-hours" role="img" aria-label={`Node ${n.node.toUpperCase()}: ${total(n)} requests in 24 hours`}>
+              {h.map((v, i) => (
+                <span key={i} title={`${h.length - i} h ago: ${v} requests`}><i style={{ height: `${(v / max) * 100}%`, background: color }} /></span>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </Card>
+  );
+}
+
+/** `zone` and `paths` come from Cloudflare at build time; everything else is live. */
+export default function ControlRoom({ zone, paths }: { zone: ZoneStats | null; paths: PathStats | null }) {
+  const { phase, data: e } = useEvidence();
+  const site = paths?.probes ?? [];
+  const cards = [
+    (site.length > 0 || (e?.probes.length ?? 0) > 0) && <BreakIns key="probes" api={e?.probes ?? []} site={site} />,
+    e && e.latency.length > 0 && <Latency key="latency" rows={e.latency} />,
+    paths && paths.pages.length > 0 && <Pages key="pages" paths={paths} zone={zone} />,
+    e?.nodes.some((n) => n.hourlyRequests?.length) && <Work key="work" nodes={e.nodes} />,
+  ].filter(Boolean);
+  return (
+    <div className="cr">
+      {phase === 'offline' && (
+        <p className="cr-card cr-offline" role="status">
+          {e ? 'The nodes stopped answering. This is the last thing they said.' : 'The nodes are not answering, so there are no drill results to show. The page you are reading does not need them.'}
+        </p>
+      )}
+      {phase === 'loading' && <p className="cr-card cr-offline" role="status">Asking the nodes how last night went…</p>}
+      {e && <Drills e={e} />}
+      {cards.length > 0 && <div className="cr-grid">{cards}</div>}
+    </div>
+  );
+}
