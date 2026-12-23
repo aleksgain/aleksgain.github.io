@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { TOPOLOGY_NODES, type TopologyNodeId } from '../../data/infrastructure';
+import type { HealthMap } from '../../lib/health';
 import type { TelemetryState } from '../../lib/telemetry';
 
 interface Props {
   selectedId: TopologyNodeId;
   activeTraceNode: TopologyNodeId | null;
   telemetry: TelemetryState;
+  health: HealthMap;
   onSelect: (id: TopologyNodeId) => void;
 }
 
@@ -28,9 +30,10 @@ const CONNECTORS: { from: TopologyNodeId; to: TopologyNodeId; d: string; label: 
   { from: 'cf-tunnel', to: 'node-b', d: 'M 634 372 L 794 372', label: 'REPLICA', lx: 744, ly: 372, color: 'var(--green)', dur: '3.1s' },
 ];
 
-export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemetry, onSelect }: Props) {
+export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemetry, health, onSelect }: Props) {
   const [hoveredId, setHoveredId] = useState<TopologyNodeId | null>(null);
   const answering = telemetry.phase === 'live' ? `node-${telemetry.snapshot?.node}` : null;
+  const isUp = (id: TopologyNodeId) => (health[id] ?? 'up') === 'up';
   const ociSelected = selectedId === 'oci-vcn' || activeTraceNode === 'oci-vcn';
 
   const interactive = (id: TopologyNodeId, label: string) => ({
@@ -81,10 +84,12 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
           const w = c.label.length * 6 + 12;
           return (
             <g key={c.to}>
-              <path d={c.d} fill="none" stroke={hot ? 'var(--accent)' : 'var(--line2)'} strokeWidth={hot ? 1.8 : 1.2} markerEnd={`url(#arrow-${hot ? 'accent' : 'dim'})`} />
-              <rect className="topo-packet" width="5" height="5" x="-2.5" y="-2.5" fill={hot ? 'var(--accent)' : c.color}>
-                <animateMotion dur={c.dur} repeatCount="indefinite" path={c.d} />
-              </rect>
+              <path d={c.d} fill="none" stroke={hot ? 'var(--accent)' : 'var(--line2)'} strokeWidth={hot ? 1.8 : 1.2} strokeDasharray={isUp(c.to) ? undefined : '3 5'} markerEnd={`url(#arrow-${hot ? 'accent' : 'dim'})`} />
+              {isUp(c.to) && (
+                <rect className="topo-packet" width="5" height="5" x="-2.5" y="-2.5" fill={hot ? 'var(--accent)' : c.color}>
+                  <animateMotion dur={c.dur} repeatCount="indefinite" path={c.d} />
+                </rect>
+              )}
               <rect x={c.lx - w / 2} y={c.ly - 9} width={w} height={16} rx="2.5" fill="var(--bg2)" stroke={hot ? 'var(--accent)' : 'var(--line)'} strokeWidth="0.75" />
               <text x={c.lx} y={c.ly + 2.5} textAnchor="middle" fill={hot ? 'var(--ink)' : 'var(--ink3)'} fontSize="9" fontFamily={MONO}>{c.label}</text>
             </g>
@@ -96,10 +101,10 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
           return (
             <g key={b.id} {...interactive(b.id, b.title)}>
               <rect x={b.x} y={b.y} width={b.w} height={b.h} rx="4" fill={active ? 'var(--card2)' : 'var(--card)'} stroke={active ? 'var(--accent)' : hoveredId === b.id ? 'var(--ink2)' : 'var(--line2)'} strokeWidth={active ? 1.8 : 1} />
-              <rect x={b.x} y={b.y} width={b.w} height="3.5" rx="1" fill={active ? 'var(--accent)' : b.accent} />
+              <rect x={b.x} y={b.y} width={b.w} height="3.5" rx="1" fill={active ? 'var(--accent)' : isUp(b.id) ? b.accent : 'var(--ink3)'} />
               <text x={b.x + 12} y={b.y + 23} fill={active ? 'var(--accent)' : 'var(--ink3)'} fontSize="9.5" fontWeight="600" fontFamily={MONO}>{b.tag}</text>
               <text x={b.x + 12} y={b.y + 47} fill="var(--ink)" fontSize="14" fontWeight="600" fontFamily="var(--font-display)">{b.title}</text>
-              <text x={b.x + 12} y={b.y + 68} fill="var(--ink2)" fontSize="10.5" fontFamily={MONO}>{b.sub}</text>
+              <text x={b.x + 12} y={b.y + 68} fill="var(--ink2)" fontSize="10.5" fontFamily={MONO}>{health[b.id] === 'down' ? 'OFFLINE' : b.sub}</text>
               {answering === b.id && (
                 <>
                   <circle cx={b.x + b.w - 14} cy={b.y + 20} r="3.5" fill="var(--green)" />

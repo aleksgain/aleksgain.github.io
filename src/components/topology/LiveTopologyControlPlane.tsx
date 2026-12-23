@@ -8,6 +8,7 @@ import {
   type TopologyNodeId,
   type TopologyNodeSpec,
 } from '../../data/infrastructure';
+import { topologyHealth, type HealthMap } from '../../lib/health';
 import { ageLabel, formatDuration, statusLabel } from '../../lib/telemetry';
 import { runTrace, type TraceHop, type TraceResult } from '../../lib/trace';
 import { useEvidence } from '../../lib/useEvidence';
@@ -108,6 +109,8 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
   const telemetry = useTelemetry();
   const snap = telemetry.snapshot;
   const offline = telemetry.phase === 'offline';
+  const { data: evidence } = useEvidence();
+  const health = topologyHealth(telemetry, evidence);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [webglReady, setWebglReady] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -121,7 +124,10 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
   const hoveredRef = useRef<TopologyNodeId | null>(hoveredId);
   const traceNodeRef = useRef<TopologyNodeId | null>(activeTraceNode);
 
+  const healthRef = useRef<HealthMap>(health);
+
   selectedRef.current = selectedId;
+  healthRef.current = health;
   hoveredRef.current = hoveredId;
   traceNodeRef.current = activeTraceNode;
 
@@ -237,7 +243,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
 
     const nodeMap = new Map<
       TopologyNodeId,
-      { group: THREE.Group; mesh: THREE.Mesh; wire: THREE.LineSegments; baseY: number; spec: TopologyNodeSpec }
+      { group: THREE.Group; mesh: THREE.Mesh; tint: { color: THREE.Color; live: THREE.Color }[]; baseY: number; spec: TopologyNodeSpec }
     >();
     const pickables: THREE.Object3D[] = [];
 
@@ -280,6 +286,9 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
       const wire = new THREE.LineSegments(edgesGeo, wireMat);
       group.add(wire);
 
+      // Everything that loses its color while the part is not known to be up.
+      const tint = [mat.emissive, wireMat.color].map((color) => ({ color, live: color.clone() }));
+
       // Subtle machined indicator strip on top face
       if (!isPlatform) {
         const capGeo = new THREE.BoxGeometry(spec.size[0] * 0.72, 0.045, 0.14);
@@ -287,10 +296,11 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
         const cap = new THREE.Mesh(capGeo, capMat);
         cap.position.set(0, spec.size[1] / 2 + 0.03, spec.size[2] * 0.28);
         group.add(cap);
+        tint.push({ color: capMat.color, live: capMat.color.clone() });
       }
 
       scene.add(group);
-      nodeMap.set(spec.id, { group, mesh, wire, baseY: spec.position[1], spec });
+      nodeMap.set(spec.id, { group, mesh, tint, baseY: spec.position[1], spec });
       pickables.push(mesh);
     });
 
@@ -299,6 +309,9 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
       mesh: THREE.Mesh;
       t: number;
       speed: number;
+      to: TopologyNodeId;
+      line: THREE.LineBasicMaterial;
+      lineOpacity: number;
     }
     const packets: PacketAnim[] = [];
 
@@ -326,8 +339,11 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
       const pktMat = new THREE.MeshBasicMaterial({ color: lineColor });
       const pkt = new THREE.Mesh(pktGeo, pktMat);
       scene.add(pkt);
-      packets.push({ curve, mesh: pkt, t: (i * 0.17) % 1, speed: 0.22 + (i % 3) * 0.05 });
+      packets.push({ curve, mesh: pkt, t: (i * 0.17) % 1, speed: 0.22 + (i % 3) * 0.05, to: edge.to, line: lineMat, lineOpacity: lineMat.opacity });
     });
+
+    const idle = new THREE.Color(isLight ? 0x9a958a : 0x5c5850);
+    const isUp = (id: TopologyNodeId) => (healthRef.current[id] ?? 'up') === 'up';
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -438,10 +454,14 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
         const mat = entry.mesh.material as THREE.MeshStandardMaterial;
         const baseEm = isLight ? 0.03 : id === 'oci-vcn' ? 0.04 : 0.08;
         const targetEmissive = id === trc ? 0.72 : isActive ? 0.34 : isHov ? 0.2 : baseEm;
+        entry.tint.forEach(({ color, live }) => color.lerp(isUp(id) ? live : idle, 0.14));
         mat.emissiveIntensity += (targetEmissive - mat.emissiveIntensity) * 0.14;
       });
 
       packets.forEach((p) => {
+        // No traffic is drawn towards something that is not there.
+        p.mesh.visible = isUp(p.to);
+        p.line.opacity = isUp(p.to) ? p.lineOpacity : 0.15;
         p.t = (p.t + dt * p.speed) % 1;
         p.curve.getPoint(p.t, p.mesh.position);
       });
@@ -500,7 +520,6 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
   // Which node's containers to list: only the node that answered has reported.
   const reported = snap && selectedId === `node-${snap.node}` ? snap.services : null;
   const isServer = selectedId === 'node-a' || selectedId === 'node-b';
-  const { data: evidence } = useEvidence();
   const summary = evidence?.nodes.find((n) => selectedId === `node-${n.node}`);
   const release = evidence?.releases.find((r) => selectedId === `node-${r.node}` && !r.drill);
   const nodeFacts = [
@@ -670,7 +689,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {spec.shortLabel}
+                        {spec.shortLabel}{health[lbl.id] === 'down' ? ' · OFFLINE' : ''}
                       </button>
                     );
                   })}
@@ -696,6 +715,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
                   selectedId={selectedId}
                   activeTraceNode={activeTraceNode}
                   telemetry={telemetry}
+                  health={health}
                   onSelect={setSelectedId}
                 />
               </div>
@@ -798,7 +818,13 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
                 ))
               ) : (
                 <span style={{ color: 'var(--ink3)' }}>
-                  {snap ? `Node ${snap.node.toUpperCase()} answered you, so this one has not reported here.` : 'No report yet.'}
+                  {telemetry.phase === 'live' && health[selectedId] === 'down'
+                    ? 'Offline: the other node gets no reports from it.'
+                    : offline
+                      ? 'Offline: the API does not answer.'
+                      : snap
+                        ? `Node ${snap.node.toUpperCase()} answered you. This one shares only its summary.`
+                        : 'No report yet.'}
                 </span>
               )}
               {nodeFacts.map((f) => (
