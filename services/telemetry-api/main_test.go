@@ -182,3 +182,28 @@ func TestTraceIgnoresForgedHeaders(t *testing.T) {
 		t.Fatalf("accepted forged headers: %+v", got)
 	}
 }
+
+func TestHealthzIsLocalOnly(t *testing.T) {
+	h := publicHandler(newCollector("a", "r", "", t.TempDir()), newLimiter(0.001, 2))
+	hit := func(remote string) int {
+		r := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		r.RemoteAddr = remote
+		// A visitor claiming to be local must not be believed.
+		r.Header.Set("Cf-Connecting-Ip", "127.0.0.1")
+		r.Header.Set("X-Forwarded-For", "127.0.0.1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	// 503 is the real handler: this collector has no sample yet.
+	for range 5 {
+		if got := hit("127.0.0.1:50000"); got != http.StatusServiceUnavailable {
+			t.Fatalf("local health check: got %d, want 503", got)
+		}
+	}
+	for i, want := range []int{404, 404, 429} {
+		if got := hit("172.18.0.3:50000"); got != want {
+			t.Errorf("visitor request %d: got %d, want %d", i+1, got, want)
+		}
+	}
+}

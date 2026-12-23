@@ -159,7 +159,9 @@ func TestTrafficCountsVisitorsOnly(t *testing.T) {
 	get(h, "/api/infra/live?ms=99999", ray)
 	get(h, "/api/infra/live?ms=12.5", nil) // no Cloudflare location, no sample
 	get(h, "/.env", nil)
-	get(h, "/healthz", nil)
+	local := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	local.RemoteAddr = "127.0.0.1:50000"
+	h.ServeHTTP(httptest.NewRecorder(), local)
 	get(h, "/api/trace", map[string]string{"User-Agent": probeUserAgent})
 	if got := c.requests.count(time.Now()); got != 4 {
 		t.Fatalf("got %d requests, want 4", got)
