@@ -63,7 +63,8 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.17.3"
-      - run: shellcheck -x infra/node/*.sh infra/node/test/rehearse.sh infra/node/test/fake-oci
+      - run: shellcheck -x infra/node/*.sh infra/node/test/rehearse.sh infra/node/test/fake-oci infra/terraform/apply.sh infra/terraform/tests/apply_test.sh
+      - run: infra/terraform/tests/apply_test.sh
       - run: docker compose -f infra/node/compose.yaml config --quiet
       - run: terraform fmt -check -recursive infra/terraform
       - name: Validate bootstrap

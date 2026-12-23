@@ -1,35 +1,45 @@
 name: Terraform
 
-# Manual only. Pull requests are validated in CI against mocked providers, so no
-# unreviewed code ever runs with cloud credentials.
+# Pull requests that touch the infrastructure get a plan. Merging applies it.
+# Start it by hand on main to try again, for example when Oracle was out of
+# hosts.
 #
-# Two approvals, both on the "production" environment: one releases the secrets
-# to the plan, the other applies exactly the plan you just read. To only plan,
-# reject the second one. If nothing changes, there is no second one.
+# Plans run with the production secrets, so they only run for branches of this
+# repository. GitHub gives forks and Dependabot no secrets.
 on:
+  pull_request:
+    branches: [main]
+    paths: &paths
+      - "infra/**"
+      - ".github/workflows/terraform.yml"
+      - "!infra/**/*.md"
+      - "!infra/**/tests/**"
+      - "!infra/node/test/**"
+      - "!infra/node/compose.local.yaml"
+      - "!infra/terraform/bootstrap/**"
+  push:
+    branches: [main]
+    paths: *paths
   workflow_dispatch:
-    inputs:
-      target:
-        description: "Replacing nodes? Apply node-a, check it, then node-b"
-        type: choice
-        options: [everything, node-a, node-b]
-        default: everything
 
 permissions:
   contents: read
 
-concurrency:
-  group: terraform-prod
-  cancel-in-progress: false
-
 jobs:
   plan:
     name: Plan
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
-    environment: production # add yourself as required reviewer; holds the secrets
-    outputs:
-      changes: ${{ steps.plan.outputs.changes }}
+    environment: production # holds the secrets
+    permissions:
+      contents: read
+      pull-requests: write # for the comment
+    concurrency:
+      group: terraform-plan-${{ github.ref }}
+      cancel-in-progress: true
     defaults: &defaults
       run:
         working-directory: infra/terraform/environments/prod
@@ -60,7 +70,7 @@ jobs:
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.17.3"
-          terraform_wrapper: false # it hides the exit code that says "changes"
+          terraform_wrapper: false # it would garble the JSON plan that apply.sh reads
       - &key
         name: Write the OCI API key
         env:
@@ -73,46 +83,23 @@ jobs:
           NAMESPACE: ${{ vars.OCI_NAMESPACE }}
         run: terraform init -backend-config="bucket=$BUCKET" -backend-config="namespace=$NAMESPACE"
       - name: Plan
-        id: plan
-        env:
-          TARGET: ${{ inputs.target }}
         run: |
-          args=()
-          case "$TARGET" in
-            node-a) args=('-target=module.compute.oci_core_instance.node["a"]') ;;
-            node-b) args=('-target=module.compute.oci_core_instance.node["b"]') ;;
-          esac
-          code=0
-          terraform plan -no-color -detailed-exitcode -out=tfplan "${args[@]}" || code=$?
-          case "$code" in
-            0) echo "changes=false" >> "$GITHUB_OUTPUT" ;;
-            2) echo "changes=true" >> "$GITHUB_OUTPUT" ;;
-            *) exit "$code" ;;
-          esac
-          # Addresses and totals only; the full plan is in the log above.
+          # No lock: a plan changes nothing and must not block an apply.
+          terraform plan -no-color -lock=false -out=tfplan
           terraform show -no-color tfplan > plan.txt
+          # Addresses and totals only; the full plan is in this job's log.
           {
-            echo "### Plan: $TARGET"
+            echo "### Merging this applies"
             echo '```'
-            grep -E '^  # .* (will|must) be |^Plan:|^No changes' plan.txt || echo "Only outputs change."
+            grep -E '^  # .* (will|must) be |^Plan:|^No changes' plan.txt | grep -v 'will be read during apply' || echo "Only outputs change."
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-      # This repository is public, so its artifacts are too, and a plan file
-      # contains secrets in clear text. The passphrase is a hash of the API key.
-      - name: Encrypt the plan
-        if: steps.plan.outputs.changes == 'true'
-        run: |
-          PASS="$(sha256sum < "$OCI_private_key_path")"
-          export PASS
-          openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:PASS -in tfplan -out tfplan.enc
-      - name: Hand the plan to the apply job
-        if: steps.plan.outputs.changes == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: tfplan
-          path: infra/terraform/environments/prod/tfplan.enc
-          if-no-files-found: error
-          retention-days: 3
+            echo "[Full plan]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+          } | tee comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr comment "$PR" --edit-last --create-if-none --body-file comment.md
       - &cleanup
         name: Remove the OCI API key and the plan
         if: always()
@@ -120,10 +107,12 @@ jobs:
 
   apply:
     name: Apply
-    needs: plan
-    if: needs.plan.outputs.changes == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: production # the gate: waits for approval of the plan above
+    environment: production
+    concurrency:
+      group: terraform-apply
+      cancel-in-progress: false
     defaults: *defaults
     env: *env
     steps:
@@ -131,15 +120,6 @@ jobs:
       - *setup
       - *key
       - *init
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: tfplan
-          path: infra/terraform/environments/prod
-      # Terraform refuses this plan if the state has changed since it was made.
       - name: Apply
-        run: |
-          PASS="$(sha256sum < "$OCI_private_key_path")"
-          export PASS
-          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:PASS -in tfplan.enc -out tfplan
-          terraform apply -no-color tfplan
+        run: ../../apply.sh
       - *cleanup
