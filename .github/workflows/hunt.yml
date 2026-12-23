@@ -3,10 +3,16 @@ name: Hunt for A1 hosts
 # Oracle is often out of free A1 hosts. This tries every availability domain
 # every five minutes until both nodes exist, then opens an issue and switches
 # itself off. It also switches itself off on any error other than a full
-# region. To start it again: gh workflow enable hunt.yml
+# region.
+#
+# Each run starts the next one, because GitHub never fired the schedule this
+# used to rely on. Only one run is active at a time, so a second start cannot
+# speed it up. Stop: gh workflow disable hunt.yml, then cancel the active run.
+# Start: gh workflow enable hunt.yml, then gh workflow run hunt.yml
 on:
-  schedule:
-    - cron: "3-59/5 * * * *"
+  push: # merging a change to this file starts it
+    branches: [main]
+    paths: [".github/workflows/hunt.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +31,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      actions: write # to switch itself off
+      actions: write # to start the next run and to switch itself off
       issues: write # to tell how it ended
     defaults:
       run:
@@ -92,3 +98,15 @@ jobs:
       - name: Remove the OCI API key
         if: always()
         run: rm -f "$OCI_private_key_path"
+      # Also after a failed step, so one bad download does not end the hunt.
+      - name: Wait, then start the next run
+        if: ${{ !cancelled() && !steps.try.outputs.title }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 240
+          for _ in 1 2 3 4 5; do
+            gh workflow run hunt.yml --ref main && exit 0
+            sleep 30
+          done
+          exit 1
