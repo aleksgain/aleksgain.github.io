@@ -46,7 +46,7 @@ PUBLIC_API_BASE=http://127.0.0.1:8080 PUBLIC_EDGE_BASE=http://127.0.0.1:8787 npm
 
 ## Writing
 
-Posts live in `src/content/blog/`. `draft: true` hides one everywhere except `npm run dev`. A pull request from a `posts/` branch that only adds feed posts merges itself.
+Posts live in `src/content/blog/`. `draft: true` hides one everywhere except `npm run dev`.
 
 ## License
 

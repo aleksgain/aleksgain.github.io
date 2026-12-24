@@ -102,6 +102,9 @@ function Unavailable({ children }: { children: React.ReactNode }) {
   );
 }
 
+const readTheme = (): 'dark' | 'light' =>
+  typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+
 /** `snippets` are cut from the real source files at build time. */
 export default function LiveTopologyControlPlane({ snippets }: { snippets: Record<string, string> }) {
   const [selectedId, setSelectedId] = useState<TopologyNodeId>('edge-worker');
@@ -113,7 +116,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
   const health = topologyHealth(telemetry, evidence);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [webglReady, setWebglReady] = useState(true);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState(readTheme);
   const [labels, setLabels] = useState<ProjectedLabel[]>([]);
   const [tracing, setTracing] = useState(false);
   const [traceResult, setTraceResult] = useState<TraceResult | 'failed' | null>(null);
@@ -135,9 +138,6 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       setViewMode('2d');
     }
-    const readTheme = () =>
-      document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-    setTheme(readTheme());
     const onTheme = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       setTheme(detail?.theme === 'light' ? 'light' : 'dark');

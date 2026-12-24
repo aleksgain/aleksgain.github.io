@@ -5,6 +5,7 @@ import StructuredData from '../components/StructuredData.astro';
 import SEOMonitor from '../components/SEOMonitor.astro';
 import personalData from '../data/personal.json';
 
+import '../styles/tailwind.css';
 import '@fontsource/instrument-serif/400.css';
 import '@fontsource/instrument-serif/400-italic.css';
 import '@fontsource/ibm-plex-sans/400.css';
@@ -84,7 +85,9 @@ const websiteSchema = {
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin" />
 
-    <script is:inline>
+    <!-- Before the first paint. data-cfasync keeps Cloudflare's Rocket Loader from
+         delaying it, which would show every light page in dark first. -->
+    <script is:inline data-cfasync="false">
       (function () {
         var saved = null;
         try { saved = localStorage.getItem('theme'); } catch (e) {}
@@ -92,6 +95,7 @@ const websiteSchema = {
         var root = document.documentElement;
         root.setAttribute('data-theme', theme);
         root.classList.toggle('dark', theme === 'dark');
+        document.querySelector('meta[name="theme-color"]').content = theme === 'light' ? '#f4f1ea' : '#111110';
       })();
     </script>
   </head>
@@ -107,6 +111,7 @@ const websiteSchema = {
 
       /* Swiss Instrument — Warm Carbon + Bone + International Signal Orange */
       :root, html {
+        color-scheme: dark;
         --bg: #111110;
         --bg2: #161514;
         --panel: #141312;
@@ -137,6 +142,7 @@ const websiteSchema = {
 
       /* Raw Architectural Paper (Light Mode) */
       html[data-theme="light"] {
+        color-scheme: light;
         --bg: #f4f1ea;
         --bg2: #ebe7de;
         --panel: #eeeae1;
@@ -204,12 +210,13 @@ const websiteSchema = {
       }
     </style>
 
-    <script is:inline>
+    <script is:inline data-cfasync="false">
       window.__toggleTheme = function () {
         var root = document.documentElement;
         var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
         root.setAttribute('data-theme', next);
         root.classList.toggle('dark', next === 'dark');
+        document.querySelector('meta[name="theme-color"]').content = next === 'light' ? '#f4f1ea' : '#111110';
         try { localStorage.setItem('theme', next); } catch (err) {}
         document.querySelectorAll('[data-theme-toggle]').forEach(function (el) {
           el.setAttribute('data-current-theme', next);
