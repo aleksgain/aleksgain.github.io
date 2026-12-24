@@ -81,16 +81,9 @@ To switch drills off, set `DRILLS` to `"off"` in `services/edge/wrangler.jsonc`.
 
 The understudy: the VM's API image, asleep on Google Cloud until a browser finds both other backends gone. The Worker calls it once a minute to prove that it wakes up.
 
-Set it up once, as the project's owner, in Google Cloud Shell. The project needs a linked billing account:
+The project and service are named in `infra/gcp/project.json`, and the service's address is in `connect-src` in `public/_headers`. A test fails if they differ.
 
-```bash
-git clone --depth 1 https://github.com/aleksgain/aleksgain.github.io && cd aleksgain.github.io
-infra/gcp/setup.sh PROJECT_ID
-```
-
-Then put the project ID and number it prints into `infra/gcp/project.json`, and the service's address into `connect-src` in `public/_headers`. A test fails until both match.
-
-After that, `Release telemetry API` deploys every image. GitHub proves who it is with a short-lived token, so no key is stored anywhere. Google accepts it only from this repository's `main` branch in the `production` environment, and it can only touch this one service.
+`Release telemetry API` deploys every image. GitHub proves who it is with a short-lived token, so no key is stored anywhere. Google accepts it only from this repository's `main` branch in the `production` environment, and it can only touch this one service.
 
 **Cost.** Google does not stop at the free limits. The service is capped at one instance with 0.08 vCPU, so compute stays about free even under constant load. Requests beyond 2 million a month cost $0.40 per million. The budget alert emails at 50% of one unit of your currency. To stop it all: `gcloud run services delete alexkri-api --region us-east1`.
 

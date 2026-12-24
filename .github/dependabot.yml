@@ -1,0 +1,21 @@
+# infra/ is left out on purpose. A new image version in infra/node/compose.yaml
+# replaces the VM, and Dependabot's pull requests get no Terraform plan to warn
+# about that. Update those by hand.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/", "/services/edge"]
+    schedule: { interval: weekly }
+    groups:
+      npm: { update-types: [minor, patch] }
+  - package-ecosystem: gomod
+    directory: /services/telemetry-api
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /services/telemetry-api
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }

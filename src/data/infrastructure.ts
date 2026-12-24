@@ -187,7 +187,7 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     position: [3.0, 0.72, -2.3],
     size: [1.8, 0.8, 1.4],
     accent: '#9a86e0',
-    source: { file: 'infra/gcp/deploy.sh', start: 'gcloud run deploy' },
+    source: { file: '.github/workflows/release-api.yml', start: 'gcloud run deploy' },
     specs: [
       { label: 'Size', value: '0.08 vCPU / 128 MB' },
       { label: 'Stored keys', value: '0' },
