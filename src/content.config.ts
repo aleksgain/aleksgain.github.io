@@ -1,5 +1,6 @@
-import { defineCollection, z } from 'astro:content';
+import { defineCollection } from 'astro:content';
 import { glob } from 'astro/loaders';
+import { z } from 'astro/zod';
 
 const blog = defineCollection({
   loader: glob({ pattern: '**/*.md', base: './src/content/blog' }),
@@ -9,7 +10,7 @@ const blog = defineCollection({
     category: z.enum(['Dev', 'Sec', 'Ops', 'Infra', 'Cloud', 'AI']),
     type: z.enum(['wire', 'article']).default('wire'),
     source: z.string().default('Alex Gain'),
-    sourceUrl: z.string().url().optional(),
+    sourceUrl: z.url().optional(),
     summary: z.string().optional(),
     draft: z.boolean().default(false),
     featured: z.boolean().default(false),
