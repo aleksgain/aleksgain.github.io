@@ -1,6 +1,6 @@
 /* Backend colours are checked for colour-blind separation on both card surfaces. */
-html { --oci: #c07a1e; --edge: #3d8fd1; }
-html[data-theme='light'] { --oci: #a8650f; --edge: #2a6fb0; }
+html { --oci: #c07a1e; --edge: #3d8fd1; --gcp: #9a86e0; }
+html[data-theme='light'] { --oci: #a8650f; --edge: #2a6fb0; --gcp: #6a52b8; }
 
 .cr { display: grid; gap: 14px; }
 .cr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px; }

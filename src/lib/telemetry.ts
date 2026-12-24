@@ -2,6 +2,7 @@
 // says about them is what this visitor can reach. Neither one is required: the UI
 // keeps the last real snapshot of the server and says how old it is.
 
+import { GCP_URL } from './gcp';
 import { timedGet } from './timing';
 
 export interface ServiceStatus {
@@ -39,9 +40,12 @@ export interface TelemetryState {
   /** How long the last poll took from this browser. */
   latencyMs: number | null;
   edge: { phase: Phase; colo: string | null; version: string | null; latencyMs: number | null };
+  /** Cloud Run. Only called when the other two are gone; `standby` until then. */
+  gcp: { phase: Phase | 'standby'; latencyMs: number | null };
 }
 
 export const API_BASE: string = (import.meta.env.PUBLIC_API_BASE ?? 'https://api.alexkri.net').replace(/\/$/, '');
+export const GCP_BASE: string = (import.meta.env.PUBLIC_GCP_BASE ?? GCP_URL).replace(/\/$/, '');
 export const EDGE_BASE: string = (import.meta.env.PUBLIC_EDGE_BASE ?? 'https://edge.alexkri.net').replace(/\/$/, '');
 
 const STORAGE_KEY = 'cp-last-snapshot-oci';
@@ -49,7 +53,7 @@ const LIVE_INTERVAL = 10_000;
 const MAX_BACKOFF = 60_000;
 const RETRY_DELAY = 1_000;
 
-export const INITIAL_STATE: TelemetryState = { phase: 'connecting', snapshot: null, receivedAt: null, latencyMs: null, edge: { phase: 'connecting', colo: null, version: null, latencyMs: null } };
+export const INITIAL_STATE: TelemetryState = { phase: 'connecting', snapshot: null, receivedAt: null, latencyMs: null, edge: { phase: 'connecting', colo: null, version: null, latencyMs: null }, gcp: { phase: 'standby', latencyMs: null } };
 
 let state = INITIAL_STATE;
 let started = false;
@@ -57,6 +61,7 @@ const listeners = new Set<() => void>();
 
 function set(patch: Partial<TelemetryState>) {
   state = { ...state, ...patch };
+  if (state.phase === 'live' || state.edge.phase === 'live') state.gcp = INITIAL_STATE.gcp;
   listeners.forEach((fn) => fn());
 }
 
@@ -76,7 +81,7 @@ function restore() {
   }
 }
 
-function poller(base: string, onAnswer: (body: unknown, ms: number) => void, onLost: () => void) {
+function poller(url: string, onAnswer: (body: unknown, ms: number) => void, onLost: () => void) {
   let timer: number | undefined;
   let failures = 0;
   let lastMs = 0;
@@ -86,7 +91,7 @@ function poller(base: string, onAnswer: (body: unknown, ms: number) => void, onL
     if (document.hidden) return; // visibilitychange starts it again
     try {
       // Tells the backend how long the previous poll took: its only source of visitor latency.
-      const res = await timedGet(`${base}/api/infra/live${lastMs ? `?ms=${lastMs}` : ''}`, 4000);
+      const res = await timedGet(`${url}${lastMs ? `?ms=${lastMs}` : ''}`, 4000);
       if (!res.ok) throw new Error('unexpected response');
       const ms = Math.round(res.ms * 10) / 10;
       onAnswer(JSON.parse(res.body), ms);
@@ -110,16 +115,19 @@ function poller(base: string, onAnswer: (body: unknown, ms: number) => void, onL
 
 const polls = [
   poller(
-    EDGE_BASE,
+    `${EDGE_BASE}/api/infra/live`,
     (body, latencyMs) => {
       const b = body as { node?: string; colo?: string | null; version?: string };
       if (b?.node !== 'edge') throw new Error('unexpected response');
       set({ edge: { phase: 'live', colo: b.colo ?? null, version: b.version ?? null, latencyMs } });
     },
-    () => set({ edge: { ...state.edge, phase: 'offline', latencyMs: null } })
+    () => {
+      set({ edge: { ...state.edge, phase: 'offline', latencyMs: null } });
+      void fallback();
+    }
   ),
   poller(
-    API_BASE,
+    `${API_BASE}/api/infra/live`,
     (body, latencyMs) => {
       if (!isSnapshot(body)) throw new Error('unexpected response');
       const receivedAt = Date.now();
@@ -130,9 +138,24 @@ const polls = [
         // Private mode or full storage: the in-memory copy is enough.
       }
     },
-    () => set({ phase: 'offline', latencyMs: null })
+    () => {
+      set({ phase: 'offline', latencyMs: null });
+      void fallback();
+    }
   ),
 ];
+
+/** Asked each time one of the others fails, and only if both have. */
+async function fallback() {
+  if (state.phase !== 'offline' || state.edge.phase !== 'offline') return;
+  try {
+    const res = await timedGet(`${GCP_BASE}/api/trace`, 8000); // it may have to wake up
+    if (!res.ok || JSON.parse(res.body).node !== 'gcp') throw new Error('unexpected response');
+    set({ gcp: { phase: 'live', latencyMs: Math.round(res.ms * 10) / 10 } });
+  } catch {
+    set({ gcp: { phase: 'offline', latencyMs: null } });
+  }
+}
 
 export function subscribe(fn: () => void): () => void {
   listeners.add(fn);
@@ -160,11 +183,12 @@ export function formatDuration(seconds: number): string {
 }
 
 /** Short status for the header strip and the rail. */
-export function statusLabel({ phase, edge }: Pick<TelemetryState, 'phase' | 'edge'>): string {
-  if (phase === 'live' && edge.phase === 'live') return 'BOTH LIVE';
+export function statusLabel({ phase, edge, gcp }: Pick<TelemetryState, 'phase' | 'edge' | 'gcp'>): string {
+  if (phase === 'live' && edge.phase === 'live') return 'WORKER + SERVER LIVE';
   if (phase === 'live') return edge.phase === 'offline' ? 'SERVER ONLY' : 'SERVER LIVE';
   if (edge.phase === 'live') return phase === 'offline' ? 'WORKER ONLY' : 'WORKER LIVE';
-  return phase === 'offline' && edge.phase === 'offline' ? 'OFFLINE' : 'CONNECTING';
+  if (gcp.phase === 'live') return 'CLOUD RUN ONLY';
+  return gcp.phase === 'offline' ? 'OFFLINE' : 'CONNECTING';
 }
 
 export function ageLabel(s: TelemetryState): string {

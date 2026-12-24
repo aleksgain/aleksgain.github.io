@@ -110,7 +110,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
   const snap = telemetry.snapshot;
   const offline = telemetry.phase === 'offline';
   const { data: evidence } = useEvidence();
-  const health = topologyHealth(telemetry);
+  const health = topologyHealth(telemetry, evidence);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [webglReady, setWebglReady] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -158,6 +158,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
         'pages',
         ...(result.workerHops ? (['cloudflare-edge', 'edge-worker'] as const) : []),
         ...(result.serverHops ? (['cloudflare-edge', 'cf-tunnel', 'node-oci'] as const) : []),
+        ...(result.cloudRunHops ? (['visitor', 'node-gcp'] as const) : []),
       ];
       for (const id of path) {
         setActiveTraceNode(id);
@@ -520,6 +521,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
 
   const isServer = selectedId === 'node-oci';
   const server = evidence?.backends.oci;
+  const cloudRun = evidence?.backends.gcp;
   const release = evidence?.releases.find((x) => !x.drill);
   const facts = isServer
     ? [
@@ -533,12 +535,18 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
           telemetry.edge.phase === 'offline' && 'Offline: the Worker does not answer.',
           server?.up != null && server.since && `sees the server ${server.up ? 'up' : 'down'} for ${formatDuration((Date.now() - Date.parse(server.since)) / 1000)}`,
         ].filter(Boolean)
-      : [];
+      : selectedId === 'node-gcp'
+        ? [
+            telemetry.gcp.phase === 'live' && `answering you in ${telemetry.gcp.latencyMs} ms, because the other two are gone`,
+            telemetry.gcp.phase === 'offline' && 'Offline: Cloud Run does not answer.',
+            telemetry.gcp.phase === 'standby' && cloudRun?.up != null && cloudRun.since && `on standby, ${cloudRun.up ? 'answers' : 'has not answered'} the Worker's checks for ${formatDuration((Date.now() - Date.parse(cloudRun.since)) / 1000)}`,
+          ].filter(Boolean)
+        : [];
 
   const memPct =
     snap?.memoryUsedMb != null && snap.memoryTotalMb ? Math.round((snap.memoryUsedMb / snap.memoryTotalMb) * 100) : null;
   const label = statusLabel(telemetry);
-  const statusColor = label === 'BOTH LIVE' ? 'var(--green)' : label.endsWith('LIVE') || label === 'CONNECTING' ? 'var(--ink3)' : label === 'OFFLINE' ? 'var(--accent)' : 'var(--cyan)';
+  const statusColor = label === 'WORKER + SERVER LIVE' ? 'var(--green)' : label.endsWith('LIVE') || label === 'CONNECTING' ? 'var(--ink3)' : label === 'OFFLINE' ? 'var(--accent)' : 'var(--cyan)';
   const valueOpacity = offline ? 0.55 : 1;
 
   return (
@@ -752,6 +760,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
                   <TracePath title={`SITE PATH${traceResult.pop ? ` · ${traceResult.pop}` : ''}`} hops={traceResult.staticHops} />
                   <TracePath title="WORKER" hops={traceResult.workerHops} />
                   <TracePath title="SERVER" hops={traceResult.serverHops} />
+                  <TracePath title="CLOUD RUN" hops={traceResult.cloudRunHops} />
                 </>
               )}
             </div>
@@ -905,11 +914,11 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
           </Foot>
         </Kpi>
 
-        <Kpi title="BACKENDS" color="var(--ink)" value={`${[telemetry.phase, telemetry.edge.phase].filter((p) => p === 'live').length} / 2`}>
-          <div className="mono" style={{ height: 26, display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5 }}>
-            {([['WORKER', telemetry.edge], ['SERVER', telemetry]] as const).map(([name, b]) => (
+        <Kpi title="BACKENDS" color="var(--ink)" value={`${(['edge-worker', 'node-oci', 'node-gcp'] as const).filter((id) => health[id] === 'up').length} / 3`}>
+          <div className="mono" style={{ minHeight: 26, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 10.5 }}>
+            {([['WORKER', telemetry.edge], ['SERVER', telemetry], ['CLOUD RUN', telemetry.gcp]] as const).map(([name, b]) => (
               <span key={name} style={{ padding: '2px 7px', borderRadius: 3, border: `1px solid ${b.phase === 'live' ? 'var(--green)' : 'var(--line2)'}`, color: b.phase === 'live' ? 'var(--green)' : 'var(--ink3)' }}>
-                {name} {b.latencyMs !== null ? `${Math.round(b.latencyMs)} ms` : b.phase === 'offline' ? '✕' : '…'}
+                {name} {b.latencyMs !== null ? `${Math.round(b.latencyMs)} ms` : b.phase === 'offline' ? '✕' : b.phase === 'standby' ? 'standby' : '…'}
               </span>
             ))}
           </div>

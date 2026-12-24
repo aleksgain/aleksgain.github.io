@@ -4,13 +4,20 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"strings"
 	"sync"
 	"time"
 )
 
-// limiter is a token bucket per visitor. cloudflared is the only peer that can
-// reach this container, and Cloudflare overwrites Cf-Connecting-Ip, so the
-// header can be trusted here.
+// onCloudRun is set by Google. There, visitors arrive without Cloudflare in
+// between, so Cf-* headers are whatever the visitor typed.
+var onCloudRun = os.Getenv("K_SERVICE") != ""
+
+// limiter is a token bucket per visitor. On the VM, cloudflared is the only peer
+// that can reach this container and Cloudflare overwrites Cf-Connecting-Ip, so the
+// header can be trusted. On Cloud Run, Google appends the real address to
+// X-Forwarded-For, so only the last entry can.
 type limiter struct {
 	rate, burst float64
 	maxClients  int
@@ -77,6 +84,10 @@ func (l *limiter) wrap(next http.Handler) http.Handler {
 
 func clientKey(r *http.Request) string {
 	raw := r.Header.Get("Cf-Connecting-Ip")
+	if onCloudRun {
+		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+		raw = strings.TrimSpace(hops[len(hops)-1])
+	}
 	if raw == "" {
 		raw, _, _ = net.SplitHostPort(r.RemoteAddr)
 	}

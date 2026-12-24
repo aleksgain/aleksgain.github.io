@@ -8,7 +8,8 @@ export type TopologyNodeId =
   | 'edge-worker'
   | 'cf-tunnel'
   | 'oci-vcn'
-  | 'node-oci';
+  | 'node-oci'
+  | 'node-gcp';
 
 export interface TopologyNodeSpec {
   id: TopologyNodeId;
@@ -42,7 +43,7 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     layer: 'edge',
     subtitle: 'Runs the whole interface',
     description:
-      'Topology, search and command palette all run here. It polls both backends separately, so the map shows what you can reach, not what one server claims about another.',
+      'Topology, search and command palette all run here. It polls the backends separately, so the map shows what you can reach, not what one server claims about another.',
     ifLost: 'Then you have bigger problems than this page.',
     position: [-5.7, 0.45, 0.2],
     size: [1.3, 0.7, 1.3],
@@ -62,7 +63,7 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     subtitle: 'DNS · TLS · DDoS protection',
     description:
       'The front door for every path. alexkri.net goes to Pages, edge.alexkri.net to a Worker, api.alexkri.net down the tunnel. They share nothing after this point.',
-    ifLost: 'Everything goes down. This is the one dependency the design accepts.',
+    ifLost: 'The site goes down with it. Cloud Run would still answer, but no page would be left to ask.',
     position: [-3.3, 0.65, 0.2],
     size: [1.5, 1.1, 1.5],
     accent: '#ff5420',
@@ -81,7 +82,7 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     subtitle: 'The site itself, prerendered',
     description:
       "Every page is static HTML served from Cloudflare's network. Nothing here waits for a server, so an outage in Frankfurt cannot take the site down.",
-    ifLost: 'The site goes down; both backends keep answering, with nobody left to ask them.',
+    ifLost: 'The site goes down; the backends keep answering, with nobody left to ask them.',
     position: [-0.7, 0.72, -2.3],
     size: [1.7, 1.0, 1.4],
     accent: '#ff5420',
@@ -174,6 +175,25 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
       { label: 'Containers', value: '4' },
     ],
   },
+  {
+    id: 'node-gcp',
+    label: 'Google Cloud Run',
+    shortLabel: 'CLOUD RUN',
+    layer: 'runtime',
+    subtitle: 'The understudy · us-east1',
+    description:
+      'The same container image as the server, asleep until somebody calls. Your browser only turns to it when the other two are gone, and reaches it without Cloudflare in between.',
+    ifLost: 'Nobody notices, unless the Worker and the server are gone too.',
+    position: [3.0, 0.72, -2.3],
+    size: [1.8, 0.8, 1.4],
+    accent: '#9a86e0',
+    source: { file: 'infra/gcp/deploy.sh', start: 'gcloud run deploy' },
+    specs: [
+      { label: 'Size', value: '0.08 vCPU / 128 MB' },
+      { label: 'Stored keys', value: '0' },
+      { label: 'Role', value: 'Standby' },
+    ],
+  },
 ];
 
 export const TOPOLOGY_EDGES: TopologyEdgeSpec[] = [
@@ -181,6 +201,7 @@ export const TOPOLOGY_EDGES: TopologyEdgeSpec[] = [
   { id: 'e-cf-pages', from: 'cloudflare-edge', to: 'pages', color: '#ff5420' },
   { id: 'e-cf-tun', from: 'cloudflare-edge', to: 'cf-tunnel', color: '#d8a35d' },
   { id: 'e-cf-worker', from: 'cloudflare-edge', to: 'edge-worker', color: '#3d8fd1' },
+  { id: 'e-vis-gcp', from: 'visitor', to: 'node-gcp', color: '#9a86e0' },
   { id: 'e-tun-node', from: 'cf-tunnel', to: 'node-oci', color: '#3dbe7a' },
 ];
 
@@ -196,5 +217,6 @@ export const FINOPS_LEDGER: FinOpsLineItem[] = [
   { resource: 'OCI boot volumes', spec: '1 × 50 GB', allowance: '200 GB', usedPct: 25 },
   { resource: 'OCI Object Storage', spec: 'Terraform state', allowance: '20 GB', usedPct: 1 },
   { resource: 'OCI Vault', spec: '1 secret, software key', allowance: '150 secrets', usedPct: 1 },
+  { resource: 'Google Cloud Run', spec: '1 instance at most, asleep by default', allowance: '2M requests/month', usedPct: 2 },
   { resource: 'Cloudflare Pages, Workers, DNS and Tunnel', spec: 'Site, 1 Worker, 1 tunnel', allowance: 'Free plan', usedPct: null },
 ];

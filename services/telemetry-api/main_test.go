@@ -207,3 +207,18 @@ func TestHealthzIsLocalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudRunIgnoresCloudflareHeaders(t *testing.T) {
+	onCloudRun = true
+	defer func() { onCloudRun = false }()
+	r := httptest.NewRequest(http.MethodGet, "/api/trace", nil)
+	r.Header.Set("Cf-Connecting-Ip", "1.1.1.1")
+	r.Header.Set("Cf-Ray", "8f0a1b2c3d4e5f60-PRG")
+	r.Header.Set("X-Forwarded-For", "2.2.2.2, 3.3.3.3")
+	if got := clientKey(r); got != "3.3.3.3" {
+		t.Errorf("client %s, want the address Google saw", got)
+	}
+	if got := newTrace(newCollector("gcp", "us-east1", "", ""), r, time.Now()); got.ViaTunnel || got.EdgePop != nil {
+		t.Errorf("believed a forged Cloudflare header: %+v", got)
+	}
+}

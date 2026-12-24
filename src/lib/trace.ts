@@ -1,7 +1,7 @@
 // Measures every request path from the visitor's browser. Every figure shown is a
 // timing taken here or reported by the API; the tunnel leg is the difference.
 import type { TopologyNodeId } from '../data/infrastructure';
-import { API_BASE, EDGE_BASE } from './telemetry';
+import { API_BASE, EDGE_BASE, GCP_BASE } from './telemetry';
 import { timedGet } from './timing';
 
 export interface TraceHop {
@@ -18,6 +18,7 @@ export interface TraceResult {
   /** null when that backend did not answer; the other paths still complete. */
   workerHops: TraceHop[] | null;
   serverHops: TraceHop[] | null;
+  cloudRunHops: TraceHop[] | null;
 }
 
 const ms = (v: number) => Math.max(0, Math.round(v * 10) / 10);
@@ -33,11 +34,11 @@ export async function runTrace(): Promise<TraceResult> {
   if (edge && pop) staticHops.push({ node: 'cloudflare-edge', label: `Edge ${pop}`, ms: ms(edge.ms) });
   staticHops.push({ node: 'pages', label: 'Pages asset', ms: ms(page.ms) });
 
-  const ask = (base: string) =>
-    timedGet(`${base}/api/trace?${bust}`)
+  const ask = (base: string, timeoutMs?: number) =>
+    timedGet(`${base}/api/trace?${bust}`, timeoutMs)
       .then((res) => (res.ok ? { ms: res.ms, data: JSON.parse(res.body) as { edgePop?: string; serverMs?: number } } : null))
       .catch(() => null);
-  const [worker, server] = [await ask(EDGE_BASE), await ask(API_BASE)];
+  const [worker, server, cloudRun] = [await ask(EDGE_BASE), await ask(API_BASE), await ask(GCP_BASE, 8000)];
 
   let serverHops: TraceHop[] | null = null;
   if (server) {
@@ -55,5 +56,6 @@ export async function runTrace(): Promise<TraceResult> {
     staticHops,
     workerHops: worker && [{ node: 'edge-worker', label: `Worker${worker.data.edgePop ? ` in ${worker.data.edgePop}` : ''}`, ms: ms(worker.ms) }],
     serverHops,
+    cloudRunHops: cloudRun && [{ node: 'node-gcp', label: 'Cloud Run in the US', ms: ms(cloudRun.ms) }],
   };
 }

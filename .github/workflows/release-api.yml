@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "services/telemetry-api/**"
+      - "infra/gcp/**"
       - ".github/workflows/release-api.yml"
   workflow_dispatch:
 
@@ -67,5 +68,26 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: docker buildx imagetools create --tag "$IMAGE:stable" "$IMAGE@$DIGEST"
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+
+  cloud-run:
+    name: Cloud Run
+    needs: [build, promote]
+    runs-on: ubuntu-latest
+    environment: production # Google only accepts tokens issued to it
+    permissions:
+      contents: read
+      id-token: write # proves to Google who is asking; there is no stored key
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: project
+        run: jq -r '"id=\(.projectId)", "number=\(.projectNumber)"' infra/gcp/project.json >> "$GITHUB_OUTPUT"
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: projects/${{ steps.project.outputs.number }}/locations/global/workloadIdentityPools/github/providers/site
+          service_account: alexkri-deploy@${{ steps.project.outputs.id }}.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - run: infra/gcp/deploy.sh "$IMAGE@$DIGEST"
         env:
           DIGEST: ${{ needs.build.outputs.digest }}

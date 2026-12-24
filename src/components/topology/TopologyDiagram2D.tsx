@@ -19,6 +19,7 @@ const BOXES: { id: TopologyNodeId; x: number; y: number; w: number; h: number; t
   { id: 'pages', x: 484, y: 84, w: 150, h: 88, tag: 'STATIC SITE', title: 'Pages', sub: 'alexkri.net', accent: 'var(--accent)' },
   { id: 'edge-worker', x: 484, y: 190, w: 150, h: 88, tag: 'BACKEND 1', title: 'Worker', sub: 'edge.alexkri.net', accent: 'var(--edge)' },
   { id: 'cf-tunnel', x: 484, y: 296, w: 150, h: 88, tag: 'TUNNEL', title: 'cloudflared', sub: 'api.alexkri.net', accent: 'var(--cyan)' },
+  { id: 'node-gcp', x: 794, y: 84, w: 176, h: 88, tag: 'STANDBY', title: 'Cloud Run', sub: 'same Go API', accent: 'var(--gcp)' },
   { id: 'node-oci', x: 794, y: 296, w: 176, h: 88, tag: 'BACKEND 2', title: 'The server', sub: 'Go API · metrics', accent: 'var(--green)' },
 ];
 
@@ -27,12 +28,13 @@ const CONNECTORS: { from: TopologyNodeId; to: TopologyNodeId; d: string; label: 
   { from: 'cloudflare-edge', to: 'pages', d: 'M 402 214 L 443 214 L 443 128 L 484 128', label: 'SITE', lx: 443, ly: 172, color: 'var(--accent)', dur: '2.2s' },
   { from: 'cloudflare-edge', to: 'cf-tunnel', d: 'M 402 254 L 443 254 L 443 340 L 484 340', label: 'API', lx: 443, ly: 298, color: 'var(--cyan)', dur: '2.4s' },
   { from: 'cloudflare-edge', to: 'edge-worker', d: 'M 402 234 L 484 234', label: 'API', lx: 443, ly: 234, color: 'var(--edge)', dur: '2.0s' },
+  { from: 'visitor', to: 'node-gcp', d: 'M 103 190 L 103 -8 L 674 -8 L 674 128 L 794 128', label: 'WITHOUT CLOUDFLARE', lx: 440, ly: -8, color: 'var(--gcp)', dur: '4s' },
   { from: 'cf-tunnel', to: 'node-oci', d: 'M 634 340 L 794 340', label: 'DIALS OUT', lx: 726, ly: 340, color: 'var(--green)', dur: '2.8s' },
 ];
 
 export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemetry, health, onSelect }: Props) {
   const [hoveredId, setHoveredId] = useState<TopologyNodeId | null>(null);
-  const answering: (TopologyNodeId | false)[] = [telemetry.edge.phase === 'live' && 'edge-worker', telemetry.phase === 'live' && 'node-oci'];
+  const answering: (TopologyNodeId | false)[] = [telemetry.edge.phase === 'live' && 'edge-worker', telemetry.phase === 'live' && 'node-oci', telemetry.gcp.phase === 'live' && 'node-gcp'];
   const isUp = (id: TopologyNodeId) => (health[id] ?? 'up') === 'up';
   const ociSelected = selectedId === 'oci-vcn' || activeTraceNode === 'oci-vcn';
 
@@ -56,7 +58,7 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
     <div
       style={{ width: '100%', height: '100%', minHeight: 380, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '10px 10px 8px', background: 'var(--bg2)' }}
     >
-      <svg viewBox="0 0 1020 468" aria-label="alexkri.net architecture: a static site and two independent backends behind the Cloudflare edge" style={{ width: '100%', height: 'auto', maxHeight: 430, display: 'block', userSelect: 'none' }}>
+      <svg viewBox="0 -24 1020 492" aria-label="alexkri.net architecture: a static site and two backends behind the Cloudflare edge, and a third at Google beside it" style={{ width: '100%', height: 'auto', maxHeight: 430, display: 'block', userSelect: 'none' }}>
         <defs>
           <pattern id="lc-grid" width="22" height="22" patternUnits="userSpaceOnUse">
             <circle cx="1" cy="1" r="0.9" fill="var(--grid-dot)" />
@@ -67,11 +69,15 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
             </marker>
           ))}
         </defs>
-        <rect width="1020" height="468" fill="url(#lc-grid)" rx="4" />
+        <rect y="-24" width="1020" height="492" fill="url(#lc-grid)" rx="4" />
 
         <rect x="228" y="18" width="430" height="432" rx="5" fill="none" stroke="var(--line2)" strokeDasharray="4 4" />
         <text x="242" y="40" fill="var(--ink3)" fontSize="10" fontFamily={MONO} letterSpacing="0.8">CLOUDFLARE · EVERY LOCATION</text>
         <text x="484" y="66" fill="var(--ink2)" fontSize="10" fontFamily={MONO}>NEED NO SERVER</text>
+
+        <rect x="690" y="18" width="314" height="186" rx="5" fill="none" stroke="var(--line2)" />
+        <text x="706" y="42" fill="var(--ink)" fontSize="10" fontWeight="600" fontFamily={MONO} letterSpacing="0.6">GOOGLE CLOUD · US EAST</text>
+        <text x="706" y="62" fill="var(--ink3)" fontSize="10" fontFamily={MONO}>ASLEEP UNTIL CALLED</text>
 
         <g {...interactive('oci-vcn', 'OCI network')}>
           <rect x="690" y="222" width="314" height="228" rx="5" fill="var(--card)" fillOpacity="0.38" stroke={ociSelected ? 'var(--accent)' : hoveredId === 'oci-vcn' ? 'var(--ink2)' : 'var(--line2)'} strokeWidth={ociSelected ? 1.75 : 1} />
@@ -85,7 +91,7 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
           return (
             <g key={c.to}>
               <path d={c.d} fill="none" stroke={hot ? 'var(--accent)' : 'var(--line2)'} strokeWidth={hot ? 1.8 : 1.2} strokeDasharray={isUp(c.to) ? undefined : '3 5'} markerEnd={`url(#arrow-${hot ? 'accent' : 'dim'})`} />
-              {isUp(c.to) && (
+              {isUp(c.to) && !(c.to === 'node-gcp' && telemetry.gcp.phase !== 'live' && activeTraceNode !== 'node-gcp') && (
                 <rect className="topo-packet" width="5" height="5" x="-2.5" y="-2.5" fill={hot ? 'var(--accent)' : c.color}>
                   <animateMotion dur={c.dur} repeatCount="indefinite" path={c.d} />
                 </rect>

@@ -56,7 +56,7 @@ func main() {
 		version = brokenVersion // set only in the image drill.sh builds to test the rollback
 	}
 
-	c := newCollector(envOr("NODE_NAME", "local"), envOr("OCI_REGION", "local"), envOr("VM_URL", ""), envOr("DATA_DIR", "/data"))
+	c := newCollector(envOr("NODE_NAME", "local"), envOr("REGION", envOr("OCI_REGION", "local")), envOr("VM_URL", ""), envOr("DATA_DIR", "/data"))
 	go c.run(ctx)
 
 	public := newServer(":"+port, publicHandler(c, newLimiter(2, 60)))
@@ -233,6 +233,10 @@ var (
 
 func newTrace(c *collector, r *http.Request, start time.Time) trace {
 	t := trace{Node: c.node, Region: c.region, Version: version, Timestamp: start.UTC().Format(time.RFC3339Nano)}
+	if onCloudRun {
+		t.ServerMs = msSince(start)
+		return t
+	}
 	if m := popRe.FindStringSubmatch(r.Header.Get("Cf-Ray")); m != nil {
 		t.EdgePop, t.ViaTunnel = &m[1], true
 	}

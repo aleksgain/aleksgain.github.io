@@ -39,7 +39,7 @@ const fmtDate = (d: Date) =>
 
 <WorkspaceLayout
   title="Alex Gain — Cloud Architect, Live Control Plane & DevSecOps Wire"
-  description="A static site at the edge with two live backends, a Cloudflare Worker and a server on Oracle Cloud. Architecture case studies, nightly failure drills and the DevSecOps Wire."
+  description="A static site at the edge with live backends on Cloudflare, Oracle Cloud and Google Cloud. Architecture case studies, nightly failure drills and the DevSecOps Wire."
   activeNav="overview"
 >
   <div class="cp-page">
@@ -53,7 +53,7 @@ const fmtDate = (d: Date) =>
           Building resilient cloud infrastructure—<em class="cp-title__em">and breaking it every night.</em>
         </h1>
         <p class="cp-lead">
-          {yearsInTech}+ years running production estates across AWS, Azure, GCP, and OCI—from shipboard Kubernetes aboard <em>MS Fram</em> to 30% FinOps turnarounds. This page is static and served from Cloudflare's edge; the live data below comes from two backends that do not need each other, a Worker and a small server in Frankfurt. The server is broken on purpose every night, and the results are public.
+          {yearsInTech}+ years running production estates across AWS, Azure, GCP, and OCI—from shipboard Kubernetes aboard <em>MS Fram</em> to 30% FinOps turnarounds. This page is static and served from Cloudflare's edge; the live data below comes from a Worker and a small server in Frankfurt that do not need each other, with Google Cloud Run standing by for both. The server is broken on purpose every night, and the results are public.
         </p>
         <div class="cp-cta">
           <a href="/wire" class="cp-btn cp-btn--primary mono">
