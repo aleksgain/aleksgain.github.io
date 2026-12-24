@@ -1,4 +1,4 @@
-# One node of the live control plane. Both nodes run this same file.
+# The OCI half of the live control plane.
 # Nothing publishes a port and nothing mounts the Docker socket.
 name: alexkri
 
@@ -12,7 +12,7 @@ x-hardening: &hardening
     options: { max-size: 10m, max-file: "3" }
 
 services:
-  # Both nodes are replicas of one tunnel: if either drops, the other serves.
+  # Dials out to Cloudflare. Nothing ever connects in.
   cloudflared:
     <<: *hardening
     image: cloudflare/cloudflared:2026.12.1
@@ -28,7 +28,7 @@ services:
     <<: *hardening
     image: ${API_IMAGE:-ghcr.io/aleksgain/alexkri-telemetry:stable}
     environment:
-      NODE_NAME: ${NODE_NAME:-local}
+      NODE_NAME: oci
       OCI_REGION: ${OCI_REGION:-local}
       VM_URL: http://victoriametrics:8428
       DRILL_BROKEN: ${DRILL_BROKEN:-} # set by update.sh during a rollback drill

@@ -15,6 +15,14 @@ mock_provider "oci" {
       ]
     }
   }
+  # Like Frankfurt: Arm everywhere, the AMD shape in one place.
+  mock_data "oci_core_shapes" {
+    defaults = { shapes = [{ name = "VM.Standard.A1.Flex" }] }
+  }
+  override_data {
+    target = module.compute.data.oci_core_shapes.by_ad["AD-3"]
+    values = { shapes = [{ name = "VM.Standard.A1.Flex" }, { name = "VM.Standard.E2.1.Micro" }] }
+  }
   mock_data "oci_core_images" {
     defaults = { images = [{ id = "image" }] }
   }
@@ -31,71 +39,56 @@ variables {
   cloudflare_zone_id    = "zone"
 }
 
-run "nodes_are_spread_and_hold_no_secret" {
+run "arm_node_can_go_anywhere" {
+  command = plan
+  variables {
+    shape    = "VM.Standard.A1.Flex"
+    ad_index = 1
+  }
+  assert {
+    condition     = output.node.availability_domain == "AD-2"
+    error_message = "ad_index should pick the second availability domain."
+  }
+}
+
+run "amd_node" {
   command = apply
 
   assert {
-    condition     = output.nodes["a"].availability_domain != output.nodes["b"].availability_domain
-    error_message = "Nodes must sit in different availability domains."
+    condition     = output.node.availability_domain == "AD-3" && output.node.shape == "VM.Standard.E2.1.Micro"
+    error_message = "The AMD node must go where the shape exists."
   }
 
   assert {
-    condition     = alltrue([for ud in values(module.compute.user_data) : !strcontains(base64decode(ud), "SECRET-TUNNEL-TOKEN")])
+    condition     = !strcontains(base64decode(module.compute.user_data), "SECRET-TUNNEL-TOKEN")
     error_message = "The tunnel token leaked into user_data."
   }
 
   assert {
-    condition     = alltrue([for ud in values(module.compute.user_data) : length(ud) < 32000])
+    condition     = length(module.compute.user_data) < 32000
     error_message = "user_data exceeds the OCI metadata limit."
   }
 
   assert {
-    condition     = alltrue([for ud in values(module.compute.user_data) : can(yamldecode(base64decode(ud)))])
-    error_message = "cloud-init is not valid YAML."
+    condition = alltrue([
+      for f in ["lib.sh", "update.sh", "drill.sh", "compose.yaml", "scrape.yml"] :
+      contains([for w in yamldecode(base64decode(module.compute.user_data)).write_files : w.path], "/opt/alexkri/${f}")
+    ])
+    error_message = "cloud-init is not valid YAML, or a script is missing."
   }
 }
 
-run "nodes_get_every_script_and_timer" {
-  command = apply
-
+run "an_existing_node_never_moves" {
+  command = plan
+  variables { ad_index = 1 }
   assert {
-    condition = alltrue(flatten([for ud in values(module.compute.user_data) : [
-      for f in ["lib.sh", "update.sh", "sync.sh", "drill.sh", "compose.yaml"] :
-      contains([for w in yamldecode(base64decode(ud)).write_files : w.path], "/opt/alexkri/${f}")
-    ]]))
-    error_message = "A node script is missing from cloud-init."
+    condition     = output.node.availability_domain == "AD-3"
+    error_message = "ad_index must not touch a node that exists."
   }
 }
 
-run "rejects_more_than_the_free_allowance" {
+run "rejects_paid_shapes" {
   command = plan
-  variables {
-    nodes = {
-      a = { ad_index = 0, update_minute = 5, ocpus = 2, memory_gb = 12 }
-      b = { ad_index = 1, update_minute = 35 }
-    }
-  }
-  expect_failures = [var.nodes]
-}
-
-run "rejects_simultaneous_updates" {
-  command = plan
-  variables {
-    nodes = {
-      a = { ad_index = 0, update_minute = 5 }
-      b = { ad_index = 1, update_minute = 5 }
-    }
-  }
-  expect_failures = [var.nodes]
-}
-
-run "rejects_nodes_in_the_same_availability_domain" {
-  command = plan
-  variables {
-    nodes = {
-      a = { ad_index = 0, update_minute = 5 }
-      b = { ad_index = 0, update_minute = 35 }
-    }
-  }
-  expect_failures = [var.nodes]
+  variables { shape = "VM.Standard.E5.Flex" }
+  expect_failures = [var.shape]
 }

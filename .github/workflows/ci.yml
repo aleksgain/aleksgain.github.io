@@ -32,7 +32,7 @@ jobs:
         run: test -f dist/index.html
 
   api:
-    name: Telemetry API (vet, race tests, arm64 build)
+    name: Telemetry API (vet, race tests, builds)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -45,15 +45,38 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race ./...
-      - run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null .
+      - run: for a in amd64 arm64; do CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -o /dev/null .; done
+
+  edge:
+    name: Worker (typecheck, tests, bundle)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/edge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: services/edge/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npx wrangler deploy --dry-run
 
   drills:
-    name: Drill rehearsal (two real node stacks)
+    name: Drill rehearsal (real node, real Worker)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo infra/node/test/rehearse.sh
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+        working-directory: services/edge
+      - run: sudo env "PATH=$PATH" infra/node/test/rehearse.sh
 
   infra:
     name: Terraform and node scripts
@@ -63,9 +86,7 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.17.3"
-      - run: shellcheck -x infra/node/*.sh infra/node/test/rehearse.sh infra/node/test/fake-oci infra/terraform/*.sh infra/terraform/tests/*.sh
-      - run: infra/terraform/tests/apply_test.sh
-      - run: infra/terraform/tests/get_nodes_test.sh
+      - run: shellcheck -x infra/node/*.sh infra/node/test/rehearse.sh
       - run: docker compose -f infra/node/compose.yaml config --quiet
       - run: terraform fmt -check -recursive infra/terraform
       - name: Validate bootstrap

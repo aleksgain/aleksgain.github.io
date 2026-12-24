@@ -1,5 +1,5 @@
-output "nodes" {
-  value = module.compute.nodes
+output "node" {
+  value = module.compute.node
 }
 
 output "api_url" {

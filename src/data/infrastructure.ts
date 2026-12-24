@@ -5,10 +5,10 @@ export type TopologyNodeId =
   | 'visitor'
   | 'cloudflare-edge'
   | 'pages'
+  | 'edge-worker'
   | 'cf-tunnel'
   | 'oci-vcn'
-  | 'node-a'
-  | 'node-b';
+  | 'node-oci';
 
 export interface TopologyNodeSpec {
   id: TopologyNodeId;
@@ -34,12 +34,6 @@ export interface TopologyEdgeSpec {
   color: string;
 }
 
-const NODE_SPECS = [
-  { label: 'Shape', value: '1 OCPU / 6 GB' },
-  { label: 'Arch', value: 'ARM64 (A1)' },
-  { label: 'Containers', value: '4' },
-];
-
 export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
   {
     id: 'visitor',
@@ -48,12 +42,12 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     layer: 'edge',
     subtitle: 'Runs the whole interface',
     description:
-      'Topology, search and command palette all run here. It polls the live API, retries once, then backs off and keeps the last real snapshot.',
+      'Topology, search and command palette all run here. It polls both backends separately, so the map shows what you can reach, not what one server claims about another.',
     ifLost: 'Then you have bigger problems than this page.',
     position: [-5.7, 0.45, 0.2],
     size: [1.3, 0.7, 1.3],
     accent: '#d6d2c9',
-    source: { file: 'src/lib/telemetry.ts', start: 'async function pull()' },
+    source: { file: 'src/lib/telemetry.ts', start: 'function poller(' },
     specs: [
       { label: 'Poll', value: '10 s' },
       { label: 'Backoff', value: 'up to ~60 s' },
@@ -67,7 +61,7 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     layer: 'edge',
     subtitle: 'DNS · TLS · DDoS protection',
     description:
-      'The front door for both paths. alexkri.net goes to Pages; api.alexkri.net goes down the tunnel. The two paths share nothing after this point.',
+      'The front door for every path. alexkri.net goes to Pages, edge.alexkri.net to a Worker, api.alexkri.net down the tunnel. They share nothing after this point.',
     ifLost: 'Everything goes down. This is the one dependency the design accepts.',
     position: [-3.3, 0.65, 0.2],
     size: [1.5, 1.1, 1.5],
@@ -87,8 +81,8 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     subtitle: 'The site itself, prerendered',
     description:
       "Every page is static HTML served from Cloudflare's network. Nothing here waits for a server, so an outage in Frankfurt cannot take the site down.",
-    ifLost: 'The site goes down; the API keeps answering, with nobody left to ask it.',
-    position: [-0.7, 0.72, -2.1],
+    ifLost: 'The site goes down; both backends keep answering, with nobody left to ask them.',
+    position: [-0.7, 0.72, -2.3],
     size: [1.7, 1.0, 1.4],
     accent: '#ff5420',
     source: { file: 'astro.config.mjs', start: 'export default defineConfig' },
@@ -99,15 +93,34 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     ],
   },
   {
+    id: 'edge-worker',
+    label: 'Cloudflare Worker',
+    shortLabel: 'WORKER',
+    layer: 'edge',
+    subtitle: 'The backend without a server',
+    description:
+      'Answers by itself from the location nearest to you. It checks the server every minute, watches the nightly drill from outside and keeps the results, so they outlive any machine.',
+    ifLost: 'The server answers instead, with its own numbers. Drill history is unavailable until the Worker is back.',
+    position: [-0.7, 0.72, -0.3],
+    size: [1.7, 1.0, 1.4],
+    accent: '#3d8fd1',
+    source: { file: 'services/edge/src/witness.ts', start: 'private async checkNode(' },
+    specs: [
+      { label: 'Servers', value: 'None' },
+      { label: 'Storage', value: 'SQLite' },
+      { label: 'Allowance', value: '100k req/day' },
+    ],
+  },
+  {
     id: 'cf-tunnel',
     label: 'Cloudflare Tunnel',
     shortLabel: 'TUNNEL',
     layer: 'tunnel',
-    subtitle: 'One tunnel, two connectors',
+    subtitle: 'The only way to the server',
     description:
-      'Each node dials out to Cloudflare and joins the same tunnel. If one connector drops, requests go to the other. Nobody ever connects in.',
-    ifLost: 'Live telemetry goes offline. The site stays up and shows the last snapshot.',
-    position: [-0.6, 0.55, 1.4],
+      'The server dials out to Cloudflare and requests come back down that connection. Nobody ever connects in.',
+    ifLost: 'The server is cut off. The Worker keeps answering, and drill history is safe with it.',
+    position: [-0.6, 0.55, 1.7],
     size: [1.4, 0.9, 1.4],
     accent: '#d8a35d',
     source: {
@@ -116,7 +129,7 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     },
     specs: [
       { label: 'Direction', value: 'Outbound only' },
-      { label: 'Replicas', value: '2' },
+      { label: 'Open ports', value: '0' },
       { label: 'Routes', value: 'API only' },
     ],
   },
@@ -127,10 +140,10 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     layer: 'network',
     subtitle: 'eu-frankfurt-1 · Always Free',
     description:
-      'A small VCN whose security group has no ingress rules at all: no HTTP, no HTTPS, no SSH. CI cannot log in either; nodes pull their own releases.',
-    ifLost: 'Both nodes go with it. Live telemetry stops; the site does not.',
-    position: [3.0, 0.3, 1.4],
-    size: [3.4, 0.42, 5.0],
+      'A small VCN whose security group has no ingress rules at all: no HTTP, no HTTPS, no SSH. CI cannot log in either; the server pulls its own releases.',
+    ifLost: 'The server goes with it. The Worker and the site do not notice.',
+    position: [3.0, 0.3, 1.7],
+    size: [3.2, 0.42, 2.8],
     accent: '#948f84',
     source: {
       file: 'infra/terraform/modules/network/main.tf',
@@ -138,39 +151,28 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     },
     specs: [
       { label: 'Ingress rules', value: '0' },
-      { label: 'Allowance', value: '2 OCPU / 12 GB' },
+      { label: 'Region', value: 'Frankfurt' },
       { label: 'Secrets', value: 'OCI Vault' },
     ],
   },
   {
-    id: 'node-a',
-    label: 'Node A',
-    shortLabel: 'NODE A',
+    id: 'node-oci',
+    label: 'The server',
+    shortLabel: 'SERVER',
     layer: 'runtime',
-    subtitle: 'Availability domain 1 · takes releases first',
+    subtitle: 'One small VM · broken every night at 02:20 UTC',
     description:
-      'Go telemetry API, VictoriaMetrics, node-exporter and cloudflared. Updates here first each hour. A release that fails its health check is rolled back while node B serves.',
-    ifLost: 'Node B answers instead. History restarts from what node B has recorded.',
-    position: [3.0, 1.0, 0.1],
-    size: [2.2, 0.95, 1.5],
+      'Go API, VictoriaMetrics, node-exporter and cloudflared. It updates itself every hour and rolls back a release that fails its health check. Every night it breaks itself for real, but only if the Worker is there to cover.',
+    ifLost: 'The Worker keeps answering. Terraform builds a new one, and its history is still there.',
+    position: [3.0, 1.0, 1.7],
+    size: [2.2, 0.95, 1.6],
     accent: '#3dbe7a',
-    source: { file: 'infra/node/compose.yaml', start: 'telemetry-api:' },
-    specs: NODE_SPECS,
-  },
-  {
-    id: 'node-b',
-    label: 'Node B',
-    shortLabel: 'NODE B',
-    layer: 'runtime',
-    subtitle: 'Availability domain 2 · updates 30 minutes later',
-    description:
-      'The same stack in a different availability domain. It shares no disk, database or deploy moment with node A, so the two have few ways to fail together.',
-    ifLost: 'Node A answers instead.',
-    position: [3.0, 1.0, 2.7],
-    size: [2.2, 0.95, 1.5],
-    accent: '#3dbe7a',
-    source: { file: 'infra/terraform/environments/prod/variables.tf', start: 'variable "nodes"' },
-    specs: NODE_SPECS,
+    source: { file: 'infra/node/drill.sh', start: 'case "$kind" in' },
+    specs: [
+      { label: 'Shape', value: '1/8 OCPU / 1 GB' },
+      { label: 'Arch', value: 'x86-64 (AMD)' },
+      { label: 'Containers', value: '4' },
+    ],
   },
 ];
 
@@ -178,8 +180,8 @@ export const TOPOLOGY_EDGES: TopologyEdgeSpec[] = [
   { id: 'e-vis-cf', from: 'visitor', to: 'cloudflare-edge', color: '#d6d2c9' },
   { id: 'e-cf-pages', from: 'cloudflare-edge', to: 'pages', color: '#ff5420' },
   { id: 'e-cf-tun', from: 'cloudflare-edge', to: 'cf-tunnel', color: '#d8a35d' },
-  { id: 'e-tun-a', from: 'cf-tunnel', to: 'node-a', color: '#3dbe7a' },
-  { id: 'e-tun-b', from: 'cf-tunnel', to: 'node-b', color: '#3dbe7a' },
+  { id: 'e-cf-worker', from: 'cloudflare-edge', to: 'edge-worker', color: '#3d8fd1' },
+  { id: 'e-tun-node', from: 'cf-tunnel', to: 'node-oci', color: '#3dbe7a' },
 ];
 
 export interface FinOpsLineItem {
@@ -190,9 +192,9 @@ export interface FinOpsLineItem {
 }
 
 export const FINOPS_LEDGER: FinOpsLineItem[] = [
-  { resource: 'OCI Ampere A1 compute', spec: '2 nodes × 1 OCPU / 6 GB', allowance: '2 OCPU / 12 GB', usedPct: 100 },
-  { resource: 'OCI boot volumes', spec: '2 × 50 GB', allowance: '200 GB', usedPct: 50 },
-  { resource: 'OCI Object Storage', spec: 'Terraform state, drill reports', allowance: '20 GB', usedPct: 1 },
+  { resource: 'OCI AMD Micro compute', spec: '1 VM, 1/8 OCPU / 1 GB', allowance: '2 VMs', usedPct: 50 },
+  { resource: 'OCI boot volumes', spec: '1 × 50 GB', allowance: '200 GB', usedPct: 25 },
+  { resource: 'OCI Object Storage', spec: 'Terraform state', allowance: '20 GB', usedPct: 1 },
   { resource: 'OCI Vault', spec: '1 secret, software key', allowance: '150 secrets', usedPct: 1 },
-  { resource: 'Cloudflare Pages, DNS and Tunnel', spec: 'Site, API hostname, 1 tunnel', allowance: 'Free plan', usedPct: null },
+  { resource: 'Cloudflare Pages, Workers, DNS and Tunnel', spec: 'Site, 1 Worker, 1 tunnel', allowance: 'Free plan', usedPct: null },
 ];

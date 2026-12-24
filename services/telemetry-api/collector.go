@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -60,7 +59,6 @@ type collector struct {
 	mu        sync.RWMutex
 	body      []byte
 	refreshed time.Time
-	report    []byte
 	evidence  []byte
 }
 
@@ -142,17 +140,12 @@ func (c *collector) evidenceLoop(ctx context.Context) {
 }
 
 func (c *collector) refreshEvidence(ctx context.Context, now time.Time) {
-	own := c.buildReport(ctx, now)
-	reportBody, err := json.Marshal(own)
-	if err != nil {
-		return
-	}
-	evidenceBody, err := json.Marshal(buildEvidence(own, readReport(filepath.Join(c.dataDir, "peer.json")), now))
+	body, err := json.Marshal(c.buildEvidence(ctx, now))
 	if err != nil {
 		return
 	}
 	c.mu.Lock()
-	c.report, c.evidence = reportBody, evidenceBody
+	c.evidence = body
 	c.mu.Unlock()
 }
 
@@ -215,17 +208,6 @@ func internalHandler(c *collector) http.Handler {
 		}
 		fmt.Fprintf(w, "process_start_time_seconds %d\n", c.started.Unix())
 		c.stats.write(w)
-	})
-	// Both are rebuilt on demand, so an event written a second ago is included.
-	mux.HandleFunc("GET /report", func(w http.ResponseWriter, r *http.Request) {
-		c.refreshEvidence(r.Context(), time.Now())
-		c.mu.RLock()
-		defer c.mu.RUnlock()
-		writeJSON(w, c.report)
-	})
-	mux.HandleFunc("GET /evidence", func(w http.ResponseWriter, r *http.Request) {
-		c.refreshEvidence(r.Context(), time.Now())
-		writeJSON(w, c.evidenceBody())
 	})
 	return mux
 }

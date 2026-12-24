@@ -1,5 +1,6 @@
 {
   "extends": "astro/tsconfigs/strict",
+  "exclude": ["dist", "services", "infra"],
   "compilerOptions": {
     "resolveJsonModule": true,
     "baseUrl": ".",

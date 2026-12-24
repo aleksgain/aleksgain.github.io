@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { test } from 'node:test';
-import { PREDICTED_GAP, outcome, runs, type Drill } from './evidence.ts';
+import { outcome, runs, type Drill } from './evidence.ts';
 
 test('runs collapse and cover the whole timeline', () => {
   assert.deepEqual(runs('aabx'), [
@@ -13,15 +12,10 @@ test('runs collapse and cover the whole timeline', () => {
 });
 
 test('a night is only told as a success when it was measured as one', () => {
-  const base: Drill = { id: '2026-12-24', kind: 'api-crash', victim: 'a', verdict: 'passed', observation: null, victimBackSeconds: null };
-  const seen = { intervalMs: 500, probes: 600, failed: 3, longestGapSeconds: 1.5, p50Ms: 1, p95Ms: 2, faultAtProbe: 120, timeline: '' };
-  assert.match(outcome({ ...base, observation: seen }), /Node B covered\. 3 of 600/);
+  const base: Drill = { id: '2026-12-24', kind: 'connector-kill', verdict: 'passed', observation: null };
+  const seen = { intervalMs: 1000, probes: 360, failed: 62, longestGapSeconds: 62, p50Ms: 1, p95Ms: 2, faultAtProbe: 60, timeline: '' };
+  assert.match(outcome({ ...base, observation: seen }), /gone for 62 s and came back/);
   assert.match(outcome(base), /No verdict/);
-  assert.match(outcome({ ...base, verdict: 'failed', reason: 'unreachable for 37 s', observation: seen }), /did not go to plan/);
+  assert.match(outcome({ ...base, verdict: 'failed', reason: 'the server did not roll back', observation: seen }), /did not go to plan/);
   assert.match(outcome({ ...base, verdict: 'skipped', reason: 'drills are switched off' }), /Called off/);
-});
-
-test('limits shown on the site are the ones the API judges by', () => {
-  const go = fs.readFileSync('services/telemetry-api/drill.go', 'utf-8');
-  for (const [kind, limit] of Object.entries(PREDICTED_GAP)) assert.ok(go.includes(`"${kind}": ${limit}`), kind);
 });

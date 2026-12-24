@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Evidence } from './evidence';
-import { API_BASE } from './telemetry';
+import { API_BASE, EDGE_BASE } from './telemetry';
 
 export interface EvidenceState {
   phase: 'loading' | 'ready' | 'offline';
@@ -17,12 +17,17 @@ function set(next: EvidenceState) {
   listeners.forEach((fn) => fn());
 }
 
+async function get(base: string): Promise<Evidence> {
+  const res = await fetch(`${base}/api/evidence`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+
 async function load() {
   if (document.hidden) return;
   try {
-    const res = await fetch(`${API_BASE}/api/evidence`, { cache: 'no-store', signal: AbortSignal.timeout(6000) });
-    if (!res.ok) throw new Error(String(res.status));
-    set({ phase: 'ready', data: (await res.json()) as Evidence });
+    // The Worker knows both sides. If it is down, the server's own half will do.
+    set({ phase: 'ready', data: await get(EDGE_BASE).catch(() => get(API_BASE)) });
   } catch {
     set({ phase: 'offline', data: state.data });
   }

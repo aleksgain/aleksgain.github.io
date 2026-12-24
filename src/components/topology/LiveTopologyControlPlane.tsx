@@ -79,7 +79,7 @@ function TracePath({ title, hops }: { title: string; hops: TraceHop[] | null }) 
   return (
     <div className="mono" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', width: '100%', fontSize: 10 }}>
       <span style={{ fontWeight: 600, color: 'var(--accent)', minWidth: 108 }}>{title}</span>
-      {hops === null && <span style={{ color: 'var(--ink2)' }}>unavailable, and the site path did not need it</span>}
+      {hops === null && <span style={{ color: 'var(--ink2)' }}>no answer, and the other paths did not need it</span>}
       {hops?.map((h) => (
         <span
           key={h.label}
@@ -104,13 +104,13 @@ function Unavailable({ children }: { children: React.ReactNode }) {
 
 /** `snippets` are cut from the real source files at build time. */
 export default function LiveTopologyControlPlane({ snippets }: { snippets: Record<string, string> }) {
-  const [selectedId, setSelectedId] = useState<TopologyNodeId>('oci-vcn');
+  const [selectedId, setSelectedId] = useState<TopologyNodeId>('edge-worker');
   const [hoveredId, setHoveredId] = useState<TopologyNodeId | null>(null);
   const telemetry = useTelemetry();
   const snap = telemetry.snapshot;
   const offline = telemetry.phase === 'offline';
   const { data: evidence } = useEvidence();
-  const health = topologyHealth(telemetry, evidence);
+  const health = topologyHealth(telemetry);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [webglReady, setWebglReady] = useState(true);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
@@ -156,7 +156,8 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
         'visitor',
         'cloudflare-edge',
         'pages',
-        ...(result.apiHops ? (['cloudflare-edge', 'cf-tunnel', result.apiHops[1].node] as const) : []),
+        ...(result.workerHops ? (['cloudflare-edge', 'edge-worker'] as const) : []),
+        ...(result.serverHops ? (['cloudflare-edge', 'cf-tunnel', 'node-oci'] as const) : []),
       ];
       for (const id of path) {
         setActiveTraceNode(id);
@@ -517,20 +518,27 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
     [selectedId]
   );
 
-  // Which node's containers to list: only the node that answered has reported.
-  const reported = snap && selectedId === `node-${snap.node}` ? snap.services : null;
-  const isServer = selectedId === 'node-a' || selectedId === 'node-b';
-  const summary = evidence?.nodes.find((n) => selectedId === `node-${n.node}`);
-  const release = evidence?.releases.find((r) => selectedId === `node-${r.node}` && !r.drill);
-  const nodeFacts = [
-    summary?.tunnel && summary.tunnel.locations.length > 0 && `tunnel lands in ${summary.tunnel.locations.join(', ')}`,
-    summary?.tunnel?.rttMs != null && `${summary.tunnel.rttMs} ms to the edge`,
-    release && `last release ${release.outcome === 'ok' ? 'went fine' : 'rolled back'}, ${formatDuration((Date.now() - Date.parse(release.at)) / 1000)} ago`,
-  ].filter(Boolean);
+  const isServer = selectedId === 'node-oci';
+  const server = evidence?.backends.oci;
+  const release = evidence?.releases.find((x) => !x.drill);
+  const facts = isServer
+    ? [
+        server?.tunnel && server.tunnel.locations.length > 0 && `tunnel lands in ${server.tunnel.locations.join(', ')}`,
+        server?.tunnel?.rttMs != null && `${server.tunnel.rttMs} ms to the edge`,
+        release && `last release ${release.outcome === 'ok' ? 'went fine' : 'rolled back'}, ${formatDuration((Date.now() - Date.parse(release.at)) / 1000)} ago`,
+      ].filter(Boolean)
+    : selectedId === 'edge-worker'
+      ? [
+          telemetry.edge.phase === 'live' && `answered you${telemetry.edge.colo ? ` from ${telemetry.edge.colo}` : ''} in ${telemetry.edge.latencyMs} ms`,
+          telemetry.edge.phase === 'offline' && 'Offline: the Worker does not answer.',
+          server?.up != null && server.since && `sees the server ${server.up ? 'up' : 'down'} for ${formatDuration((Date.now() - Date.parse(server.since)) / 1000)}`,
+        ].filter(Boolean)
+      : [];
 
   const memPct =
     snap?.memoryUsedMb != null && snap.memoryTotalMb ? Math.round((snap.memoryUsedMb / snap.memoryTotalMb) * 100) : null;
-  const statusColor = telemetry.phase === 'live' ? 'var(--green)' : offline ? 'var(--accent)' : 'var(--ink3)';
+  const label = statusLabel(telemetry);
+  const statusColor = label === 'BOTH LIVE' ? 'var(--green)' : label.endsWith('LIVE') || label === 'CONNECTING' ? 'var(--ink3)' : label === 'OFFLINE' ? 'var(--accent)' : 'var(--cyan)';
   const valueOpacity = offline ? 0.55 : 1;
 
   return (
@@ -596,7 +604,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
                   color: 'var(--ink3)',
                 }}
               >
-                {statusLabel(telemetry)}{offline ? ` · ${ageLabel(telemetry)}` : ''}
+                {label}{offline ? ` · SERVER ${ageLabel(telemetry).toUpperCase()}` : ''}
               </span>
             </div>
 
@@ -742,7 +750,8 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
               ) : (
                 <>
                   <TracePath title={`SITE PATH${traceResult.pop ? ` · ${traceResult.pop}` : ''}`} hops={traceResult.staticHops} />
-                  <TracePath title="API PATH" hops={traceResult.apiHops} />
+                  <TracePath title="WORKER" hops={traceResult.workerHops} />
+                  <TracePath title="SERVER" hops={traceResult.serverHops} />
                 </>
               )}
             </div>
@@ -799,13 +808,13 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
             <strong style={{ color: 'var(--ink)' }}>If it fails:</strong> {selectedNode.ifLost}
           </p>
 
-          {isServer && (
+          {(isServer || facts.length > 0) && (
             <div
               className="mono"
               style={{ padding: '8px 10px', borderRadius: 4, background: 'var(--bg2)', border: '1px solid var(--line)', display: 'grid', gap: 5, fontSize: 10.5 }}
             >
-              {reported ? (
-                reported.map((s) => (
+              {isServer && (snap ? (
+                snap.services.map((s) => (
                   <div key={s.name} style={{ display: 'grid', gridTemplateColumns: '1fr auto 58px', gap: 8, color: 'var(--ink2)', opacity: valueOpacity }}>
                     <span style={{ color: s.state === 'up' ? 'var(--green)' : s.state === 'down' ? 'var(--red)' : 'var(--ink3)' }}>
                       {s.state === 'up' ? '●' : s.state === 'down' ? '✕' : '?'} {s.name}
@@ -817,20 +826,12 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
                   </div>
                 ))
               ) : (
-                <span style={{ color: 'var(--ink3)' }}>
-                  {telemetry.phase === 'live' && health[selectedId] === 'down'
-                    ? 'Offline: the other node gets no reports from it.'
-                    : offline
-                      ? 'Offline: the API does not answer.'
-                      : snap
-                        ? `Node ${snap.node.toUpperCase()} answered you. This one shares only its summary.`
-                        : 'No report yet.'}
-                </span>
-              )}
-              {nodeFacts.map((f) => (
+                <span style={{ color: 'var(--ink3)' }}>{offline ? 'Offline. This browser has never seen it.' : 'Asking…'}</span>
+              ))}
+              {facts.map((f) => (
                 <span key={String(f)} style={{ color: 'var(--ink2)' }}>{f}</span>
               ))}
-              {reported && offline && <span style={{ color: 'var(--accent)' }}>{ageLabel(telemetry)}</span>}
+              {isServer && snap && offline && <span style={{ color: 'var(--accent)' }}>{ageLabel(telemetry)}</span>}
             </div>
           )}
 
@@ -891,31 +892,28 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
         style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))', gap: 10 }}
       >
         <Kpi title="HOST CPU" color="var(--accent)" opacity={valueOpacity} value={snap?.cpuPercent != null ? `${snap.cpuPercent.toFixed(1)}%` : '—'}>
-          {snap?.history ? <Sparkline values={snap.history.cpu} color="#ff5420" /> : <Unavailable>{snap ? 'Trend unavailable' : 'Waiting for the API'}</Unavailable>}
-          <Foot>{snap ? `load ${snap.loadAvg1m ?? '—'} · ${snap.cpus} vCPU ${snap.arch}` : statusLabel(telemetry)}</Foot>
+          {snap?.history ? <Sparkline values={snap.history.cpu} color="#ff5420" /> : <Unavailable>{snap ? 'Trend unavailable' : offline ? 'No server to measure' : 'Asking the server'}</Unavailable>}
+          <Foot>{snap ? `load ${snap.loadAvg1m ?? '—'} · ${snap.cpus} vCPU ${snap.arch}` : label}</Foot>
         </Kpi>
 
         <Kpi title="MEMORY" color="var(--cyan)" opacity={valueOpacity} value={snap?.memoryUsedMb != null ? `${snap.memoryUsedMb}M` : '—'}>
-          {snap?.history ? <Sparkline values={snap.history.memoryPct} color="#d8a35d" /> : <Unavailable>{snap ? 'Trend unavailable' : 'Waiting for the API'}</Unavailable>}
+          {snap?.history ? <Sparkline values={snap.history.memoryPct} color="#d8a35d" /> : <Unavailable>{snap ? 'Trend unavailable' : offline ? 'No server to measure' : 'Asking the server'}</Unavailable>}
           <Foot>
             {snap?.memoryTotalMb && memPct !== null
               ? `${memPct}% of ${(snap.memoryTotalMb / 1024).toFixed(1)} GB${snap.hostUptimeSeconds !== null ? ` · up ${formatDuration(snap.hostUptimeSeconds)}` : ''}`
-              : statusLabel(telemetry)}
+              : label}
           </Foot>
         </Kpi>
 
-        <Kpi title="API REQUESTS" color="var(--ink)" opacity={valueOpacity} value={snap ? `${snap.requestsLastMinute}/min` : '—'}>
+        <Kpi title="BACKENDS" color="var(--ink)" value={`${[telemetry.phase, telemetry.edge.phase].filter((p) => p === 'live').length} / 2`}>
           <div className="mono" style={{ height: 26, display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5 }}>
-            {(['a', 'b'] as const).map((n) => {
-              const answered = telemetry.phase === 'live' && snap?.node === n;
-              return (
-                <span key={n} style={{ padding: '2px 7px', borderRadius: 3, border: `1px solid ${answered ? 'var(--green)' : 'var(--line2)'}`, color: answered ? 'var(--green)' : 'var(--ink3)' }}>
-                  NODE {n.toUpperCase()}
-                </span>
-              );
-            })}
+            {([['WORKER', telemetry.edge], ['SERVER', telemetry]] as const).map(([name, b]) => (
+              <span key={name} style={{ padding: '2px 7px', borderRadius: 3, border: `1px solid ${b.phase === 'live' ? 'var(--green)' : 'var(--line2)'}`, color: b.phase === 'live' ? 'var(--green)' : 'var(--ink3)' }}>
+                {name} {b.latencyMs !== null ? `${Math.round(b.latencyMs)} ms` : b.phase === 'offline' ? '✕' : '…'}
+              </span>
+            ))}
           </div>
-          <Foot>{telemetry.phase === 'live' ? 'Highlighted node answered you' : offline ? ageLabel(telemetry) : 'Connecting'}</Foot>
+          <Foot>{snap && !offline ? `Your last round trips · ${snap.requestsLastMinute} req/min on the server` : 'Your last round trips'}</Foot>
         </Kpi>
 
         <Kpi title="FREE TIER BUDGET" color="var(--green)" value="$0/mo">
