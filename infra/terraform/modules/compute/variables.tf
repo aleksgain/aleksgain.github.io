@@ -26,17 +26,16 @@ variable "ssh_public_key" {
   type = string
 }
 
-variable "nodes" {
-  type = map(object({
-    ad_index      = number
-    ocpus         = number
-    memory_gb     = number
-    update_minute = number
-  }))
+variable "shape" {
+  type = string
 }
 
-variable "api_url" {
-  description = "Public URL that drills are observed through"
+variable "ad_index" {
+  type = number
+}
+
+variable "edge_url" {
+  description = "The Worker the node asks before it breaks itself"
   type        = string
 }
 
@@ -45,7 +44,7 @@ variable "tunnel_secret_id" {
 }
 
 variable "api_release" {
-  description = "Image tag the nodes follow"
+  description = "Image tag the node follows"
   type        = string
 }
 

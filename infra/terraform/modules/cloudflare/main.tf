@@ -7,8 +7,7 @@ terraform {
   }
 }
 
-# One tunnel, one connector per OCI node. Cloudflare sends each request to
-# whichever connector is up.
+# The only way in to the OCI node, and the node is the one that dials out.
 resource "cloudflare_zero_trust_tunnel_cloudflared" "api" {
   account_id = var.cloudflare_account_id
   name       = "${var.project_name}-api"
@@ -37,8 +36,8 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "api" {
   }
 }
 
-# The only DNS record this stack owns. alexkri.net and www stay on Cloudflare
-# Pages, so no apply or destroy here can take the website down.
+# The only DNS record this stack owns. alexkri.net is on Cloudflare Pages and
+# edge.alexkri.net on a Worker, so no apply or destroy here can take them down.
 resource "cloudflare_dns_record" "api" {
   zone_id = var.cloudflare_zone_id
   name    = var.api_domain
@@ -46,5 +45,5 @@ resource "cloudflare_dns_record" "api" {
   content = "${cloudflare_zero_trust_tunnel_cloudflared.api.id}.cfargotunnel.com"
   proxied = true
   ttl     = 1
-  comment = "Managed by Terraform: live control plane API"
+  comment = "Managed by Terraform: OCI half of the live API"
 }

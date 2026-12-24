@@ -33,10 +33,11 @@ module "compute" {
   subnet_id        = module.network.subnet_id
   nsg_id           = module.network.nsg_id
   ssh_public_key   = var.ssh_public_key
-  nodes            = { for k, n in var.nodes : k => merge(n, { ad_index = lookup(var.ad_override, k, n.ad_index) }) }
+  shape            = var.shape
+  ad_index         = var.ad_index
   tunnel_secret_id = module.secrets.tunnel_secret_id
   api_release      = var.api_release
-  api_url          = "https://${var.api_domain}"
+  edge_url         = var.edge_url
 }
 
 # Alerts if anything here stops being free.

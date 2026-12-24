@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Runs every drill for real against two local nodes behind a stand-in edge, using
-# the same scripts and compose file as production. Needs Docker, jq and root.
+# Runs every drill for real: the same scripts and compose file as production on
+# one side, the real Worker (in wrangler dev) watching on the other. Only
+# Cloudflare's tunnel is a stand-in. Needs Docker, jq, Node, root and
+# `npm ci` in services/edge.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../../.." && pwd)
 work=$(mktemp -d)
-export FAKE_BUCKET=$work/bucket
-mkdir -p "$FAKE_BUCKET"
+export COMPOSE_PROJECT_NAME=alexkri-rehearsal COMPOSE_FILE=compose.yaml:compose.test.yaml ALEXKRI_DIR=$work/node
+worker=http://127.0.0.1:8787
 
 cleanup() {
-  for n in a b; do (cd "$work/$n" 2>/dev/null && env NODE_NAME=$n COMPOSE_PROJECT_NAME="node-$n" COMPOSE_FILE=compose.yaml:compose.test.yaml docker compose down -v) >/dev/null 2>&1 || true; done
+  [[ -z "${wrangler:-}" ]] || kill -- "-$wrangler" 2>/dev/null || true
+  (cd "$work/node" 2>/dev/null && docker compose down -v) >/dev/null 2>&1 || true
   docker rm -f alexkri-edge alexkri-registry >/dev/null 2>&1 || true
   docker network rm alexkri-edge >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -20,74 +24,75 @@ release=localhost:5000/telemetry:stable
 docker network create alexkri-edge >/dev/null
 docker run -d --name alexkri-registry -p 127.0.0.1:5000:5000 registry:2 >/dev/null
 docker build -q -t alexkri-edge:test "$here" >/dev/null
-docker build -q --build-arg "TARGETARCH=$(go env GOARCH 2>/dev/null || echo amd64)" --build-arg VERSION=rehearsal -t "$release" "$here/../../../services/telemetry-api" >/dev/null
+docker build -q --build-arg VERSION=rehearsal -t "$release" "$repo/services/telemetry-api" >/dev/null
 until docker push -q "$release" >/dev/null 2>&1; do sleep 0.5; done
-docker run -d --name alexkri-edge --network alexkri-edge alexkri-edge:test edge >/dev/null
+docker run -d --name alexkri-edge --network alexkri-edge -p 127.0.0.1:8081:80 alexkri-edge:test edge >/dev/null
 
-for n in a b; do
-  mkdir "$work/$n"
-  cp "$here"/../{compose.yaml,scrape.yml,lib.sh,update.sh,sync.sh,drill.sh} "$here/compose.test.yaml" "$work/$n/"
-  cat > "$work/$n/node.env" <<ENV
-NODE_NAME=$n
+mkdir "$work/node"
+cp "$here"/../{compose.yaml,scrape.yml,lib.sh,update.sh,drill.sh} "$here/compose.test.yaml" "$work/node/"
+cat > "$work/node/node.env" <<ENV
 OCI_REGION=rehearsal
 API_RELEASE=$release
-API_URL=http://alexkri-edge
-REPORTS_NAMESPACE=ns
-REPORTS_BUCKET=bucket
-OCI_BIN=$here/fake-oci
-COMPOSE_PROJECT_NAME=node-$n
-COMPOSE_FILE=compose.yaml:compose.test.yaml
-EGRESS_NETWORK=alexkri-edge
-DRILL_LEAD_SECONDS=8
-DRILL_DURATION=${REHEARSE_DURATION:-50s}
+EDGE_URL=$worker
 DRILL_OUTAGE_SECONDS=15
 ENV
-  echo TUNNEL_TOKEN=unused > "$work/$n/tunnel.env"
-  ALEXKRI_DIR=$work/$n "$work/$n/update.sh" > "$work/$n/log" 2>&1 || { cat "$work/$n/log"; exit 1; }
+echo TUNNEL_TOKEN=unused > "$work/node/tunnel.env"
+"$work/node/update.sh" > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
+
+setsid bash -c "cd '$repo/services/edge' && exec npx wrangler dev test/rehearsal.ts --port 8787 --persist-to '$work/state' --var OCI_URL:http://127.0.0.1:8081" > "$work/wrangler.log" 2>&1 &
+wrangler=$!
+until curl -fsS "$worker/tick" >/dev/null 2>&1; do
+  kill -0 "$wrangler" 2>/dev/null || { cat "$work/wrangler.log"; exit 1; }
+  sleep 1
 done
 
-both() { # both ID KIND VICTIM
-  local plan pids=()
-  plan="$1 $2 $3 $(($(date +%s) + 40))"
-  for n in a b; do
-    (cd "$work/$n" && ALEXKRI_DIR=$work/$n DRILL_PLAN=$plan ./drill.sh >> log 2>&1) &
-    pids+=($!)
+failed=0
+check() { # check WHAT JQ-FILTER [ARGS]
+  local what=$1 filter=$2 body
+  shift 2
+  # The node publishes what it did once a minute.
+  for _ in $(seq 16); do
+    body=$(curl -fsS "$worker/tick")
+    if jq -e "$@" "$filter" <<< "$body" >/dev/null; then
+      echo "ok   $what"
+      return
+    fi
+    sleep 5
   done
-  for p in "${pids[@]}"; do wait "$p" || echo "  a node's drill script failed"; done
+  echo "FAIL $what"
+  jq -c "$@" '{backends: (.backends | map_values({up, version})), watching, drills, releases}' <<< "$body"
+  tail -n 12 "$work/log"
+  failed=1
 }
 
-failed=0
-expect() { # expect ID VERDICT
-  (cd "$work/a" && ALEXKRI_DIR=$work/a ./sync.sh >> log 2>&1)
-  local got
-  got=$(docker exec node-a-telemetry-api-1 /telemetry-api -evidence | jq -r --arg id "$1" '.drills[] | select(.id == $id)
-    | "\(.verdict)|\(.kind) on \(.victim): \(.reason // "ok"), gap \(.observation.longestGapSeconds // "-") s, failed \(.observation.failed // "-")/\(.observation.probes // "-"), back after \(.victimBackSeconds // "-") s\n  \(.observation.timeline // "")"')
-  echo "$1 ${got#*|}"
-  if [[ "${got%%|*}" != "$2" ]]; then
-    echo "  FAILED: expected $2, got ${got%%|*}"
-    tail -n 8 "$work"/{a,b}/log
-    failed=1
-  fi
+drill() { # drill ID KIND EXPECTED-VERDICT
+  local at=$(($(date +%s) + 52))
+  curl -fsS "$worker/tick?id=$1&kind=$2&at=$(date -u -d "@$at" +%FT%TZ)" >/dev/null
+  DRILL_PLAN="$1 $2 $at" "$work/node/drill.sh" >> "$work/log" 2>&1 || echo "  the drill script failed"
+  while (($(date +%s) < at + 64)); do sleep 1; done
+  # shellcheck disable=SC2016
+  check "$2: $3" 'any(.drills[]; .id == $id and .verdict == $want)' --arg id "$1" --arg want "$3"
+  # shellcheck disable=SC2016
+  curl -fsS "$worker/tick" | jq -r --arg id "$1" '.drills[] | select(.id == $id) | "     \(.reason // "ok"), gone for \(.observation.longestGapSeconds // "-") s\n     \(.observation.timeline // "")"'
 }
 
 today=$(date -u +%F)
-both 2000-01-01 connector-kill a
-expect 2000-01-01 passed
-both 2000-01-02 api-crash b
-expect 2000-01-02 passed
-both "$today" bad-release a
-expect "$today" passed
+check "the Worker sees the node" '.backends.oci.up and .backends.oci.version == "rehearsal"'
+drill 2000-01-01 connector-kill passed
+drill 2000-01-02 api-crash passed
+drill "$today" bad-release passed
 
-mkdir -p "$FAKE_BUCKET/control" && touch "$FAKE_BUCKET/control/drills-off"
-both 2000-01-04 connector-kill b
-expect 2000-01-04 skipped
-rm "$FAKE_BUCKET/control/drills-off"
+echo "a drill nobody is watching"
+DRILL_PLAN="2000-01-04 api-crash $(($(date +%s) + 12))" "$work/node/drill.sh" >> "$work/log" 2>&1
+check "it is called off" 'any(.drills[]; .id == "2000-01-04" and .verdict == "skipped" and .reason == "the Worker was not watching")'
 
-echo "rebuilding node a from nothing"
-(cd "$work/a" && NODE_NAME=a COMPOSE_PROJECT_NAME=node-a COMPOSE_FILE=compose.yaml:compose.test.yaml docker compose down -v) >/dev/null 2>&1
-rm -rf "$work"/a/{data,image.current}
-ALEXKRI_DIR=$work/a "$work/a/update.sh" >> "$work/a/log" 2>&1
-expect 2000-01-01 passed
+echo "losing the node for good"
+(cd "$work/node" && docker compose down -v) >/dev/null 2>&1
+check "the Worker says so" '.backends.oci.up == false'
+check "the Worker still answers, history included" '.source == "edge" and (.drills | length) == 4'
+rm -rf "$work/node"/{data,image.current}
+"$work/node/update.sh" >> "$work/log" 2>&1
+check "a node rebuilt from nothing is back" '.backends.oci.up and (.drills | length) == 4'
 
 if ((failed)); then exit 1; fi
 echo "all drills behaved as predicted"

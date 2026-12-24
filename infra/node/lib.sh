@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by update.sh, sync.sh and drill.sh.
+# Shared by update.sh and drill.sh.
 set -euo pipefail
 
 cd "${ALEXKRI_DIR:-/opt/alexkri}"
@@ -25,11 +25,14 @@ oci() {
   /opt/oci-cli/bin/oci --auth instance_principal --region "$OCI_REGION" "$@"
 }
 
-bucket() { oci os object "$1" --namespace "$REPORTS_NAMESPACE" --bucket-name "$REPORTS_BUCKET" "${@:2}"; }
-
 # record appends one event. Arguments are passed to jq, ending in its filter.
 record() {
-  jq -nc --arg node "$NODE_NAME" --arg at "$(date -u +%FT%TZ)" "$@" >> data/events.jsonl
+  jq -nc --arg at "$(date -u +%FT%TZ)" "$@" >> data/events.jsonl
+  # The API publishes the last 120 and the Worker keeps them, so stay small.
+  if (($(wc -l < data/events.jsonl) > 500)); then
+    tail -n 200 data/events.jsonl > data/.events.new
+    mv data/.events.new data/events.jsonl
+  fi
   chmod 644 data/events.jsonl
 }
 

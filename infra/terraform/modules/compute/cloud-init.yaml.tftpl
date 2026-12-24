@@ -2,6 +2,12 @@
 package_update: true
 package_upgrade: true
 
+# The AMD shape has 1 GB of memory: enough to run, tight during updates.
+swap:
+  filename: /swapfile
+  size: 2G
+  maxsize: 2G
+
 packages:
   - ca-certificates
   - curl
@@ -15,14 +21,11 @@ write_files:
   - path: /opt/alexkri/node.env
     permissions: '0600'
     content: |
-      NODE_NAME=${node_name}
       OCI_REGION=${oci_region}
       API_RELEASE=${api_release}
       TUNNEL_SECRET_ID=${tunnel_secret_id}
       OCI_CLI_VERSION=${oci_cli_version}
-      API_URL=${api_url}
-      REPORTS_NAMESPACE=${namespace}
-      REPORTS_BUCKET=${bucket}
+      EDGE_URL=${edge_url}
 
   - path: /opt/alexkri/compose.yaml
     encoding: gz+b64
@@ -75,39 +78,18 @@ write_files:
       [Install]
       WantedBy=multi-user.target
 
-  # Nodes update at different minutes, so one acts as the canary for the other.
   - path: /etc/systemd/system/alexkri-update.timer
     content: |
       [Unit]
       Description=Hourly converge of the alexkri.net control plane node
 
       [Timer]
-      OnCalendar=*-*-* *:${update_minute}:00
+      OnCalendar=*-*-* *:05:00
 
       [Install]
       WantedBy=timers.target
 
-  - path: /etc/systemd/system/alexkri-sync.service
-    content: |
-      [Unit]
-      Description=Exchange evidence with the other node
-      Requires=docker.service
-
-      [Service]
-      Type=oneshot
-      TimeoutStartSec=5min
-      ExecStart=/opt/alexkri/sync.sh
-
-  - path: /etc/systemd/system/alexkri-sync.timer
-    content: |
-      [Timer]
-      OnCalendar=*:3/10
-
-      [Install]
-      WantedBy=timers.target
-
-  # Same minute on both nodes: one breaks, the other watches. Not persistent, so a
-  # node that was down never starts a drill late.
+  # Not persistent, so a node that was down never starts a drill late.
   - path: /etc/systemd/system/alexkri-drill.service
     content: |
       [Unit]
@@ -123,7 +105,7 @@ write_files:
   - path: /etc/systemd/system/alexkri-drill.timer
     content: |
       [Timer]
-      OnCalendar=*-*-* 02:18:00 UTC
+      OnCalendar=*-*-* 02:19:00 UTC
       AccuracySec=1s
 
       [Install]
@@ -139,6 +121,6 @@ runcmd:
   - apt-get update
   - apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
   - systemctl daemon-reload
-  - systemctl enable --now docker alexkri-block-imds.service alexkri-update.timer alexkri-sync.timer alexkri-drill.timer
+  - systemctl enable --now docker alexkri-block-imds.service alexkri-update.timer alexkri-drill.timer
   - systemctl enable alexkri-update.service
   - systemctl start --no-block alexkri-update.service

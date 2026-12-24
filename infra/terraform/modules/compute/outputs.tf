@@ -1,11 +1,12 @@
-output "nodes" {
-  value = { for name, n in oci_core_instance.node : name => {
-    id                  = n.id
-    availability_domain = n.availability_domain
-  } }
+output "node" {
+  value = {
+    id                  = oci_core_instance.node.id
+    shape               = oci_core_instance.node.shape
+    availability_domain = oci_core_instance.node.availability_domain
+  }
 }
 
 output "user_data" {
   description = "Rendered cloud-init, checked by terraform test"
-  value       = { for name, n in oci_core_instance.node : name => n.metadata["user_data"] }
+  value       = oci_core_instance.node.metadata["user_data"]
 }

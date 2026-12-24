@@ -17,22 +17,22 @@ const BOXES: { id: TopologyNodeId; x: number; y: number; w: number; h: number; t
   { id: 'visitor', x: 28, y: 190, w: 150, h: 88, tag: 'CLIENT', title: 'Your browser', sub: 'Runs the UI', accent: 'var(--ink2)' },
   { id: 'cloudflare-edge', x: 252, y: 190, w: 150, h: 88, tag: 'EDGE', title: 'Cloudflare', sub: 'DNS · TLS', accent: 'var(--accent)' },
   { id: 'pages', x: 484, y: 84, w: 150, h: 88, tag: 'STATIC SITE', title: 'Pages', sub: 'alexkri.net', accent: 'var(--accent)' },
+  { id: 'edge-worker', x: 484, y: 190, w: 150, h: 88, tag: 'BACKEND 1', title: 'Worker', sub: 'edge.alexkri.net', accent: 'var(--edge)' },
   { id: 'cf-tunnel', x: 484, y: 296, w: 150, h: 88, tag: 'TUNNEL', title: 'cloudflared', sub: 'api.alexkri.net', accent: 'var(--cyan)' },
-  { id: 'node-a', x: 794, y: 176, w: 176, h: 88, tag: 'AD-1 · FIRST', title: 'Node A', sub: 'Go API · metrics', accent: 'var(--green)' },
-  { id: 'node-b', x: 794, y: 328, w: 176, h: 88, tag: 'AD-2 · +30 MIN', title: 'Node B', sub: 'Go API · metrics', accent: 'var(--green)' },
+  { id: 'node-oci', x: 794, y: 296, w: 176, h: 88, tag: 'BACKEND 2', title: 'The server', sub: 'Go API · metrics', accent: 'var(--green)' },
 ];
 
 const CONNECTORS: { from: TopologyNodeId; to: TopologyNodeId; d: string; label: string; lx: number; ly: number; color: string; dur: string }[] = [
   { from: 'visitor', to: 'cloudflare-edge', d: 'M 178 234 L 252 234', label: 'HTTPS', lx: 215, ly: 218, color: 'var(--ink2)', dur: '2.6s' },
   { from: 'cloudflare-edge', to: 'pages', d: 'M 402 214 L 443 214 L 443 128 L 484 128', label: 'SITE', lx: 443, ly: 172, color: 'var(--accent)', dur: '2.2s' },
   { from: 'cloudflare-edge', to: 'cf-tunnel', d: 'M 402 254 L 443 254 L 443 340 L 484 340', label: 'API', lx: 443, ly: 298, color: 'var(--cyan)', dur: '2.4s' },
-  { from: 'cf-tunnel', to: 'node-a', d: 'M 634 326 L 744 326 L 744 220 L 794 220', label: 'REPLICA', lx: 744, ly: 272, color: 'var(--green)', dur: '2.8s' },
-  { from: 'cf-tunnel', to: 'node-b', d: 'M 634 372 L 794 372', label: 'REPLICA', lx: 744, ly: 372, color: 'var(--green)', dur: '3.1s' },
+  { from: 'cloudflare-edge', to: 'edge-worker', d: 'M 402 234 L 484 234', label: 'API', lx: 443, ly: 234, color: 'var(--edge)', dur: '2.0s' },
+  { from: 'cf-tunnel', to: 'node-oci', d: 'M 634 340 L 794 340', label: 'DIALS OUT', lx: 726, ly: 340, color: 'var(--green)', dur: '2.8s' },
 ];
 
 export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemetry, health, onSelect }: Props) {
   const [hoveredId, setHoveredId] = useState<TopologyNodeId | null>(null);
-  const answering = telemetry.phase === 'live' ? `node-${telemetry.snapshot?.node}` : null;
+  const answering: (TopologyNodeId | false)[] = [telemetry.edge.phase === 'live' && 'edge-worker', telemetry.phase === 'live' && 'node-oci'];
   const isUp = (id: TopologyNodeId) => (health[id] ?? 'up') === 'up';
   const ociSelected = selectedId === 'oci-vcn' || activeTraceNode === 'oci-vcn';
 
@@ -56,7 +56,7 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
     <div
       style={{ width: '100%', height: '100%', minHeight: 380, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '10px 10px 8px', background: 'var(--bg2)' }}
     >
-      <svg viewBox="0 0 1020 468" aria-label="alexkri.net architecture: a static site path and a live API path that split at the Cloudflare edge" style={{ width: '100%', height: 'auto', maxHeight: 430, display: 'block', userSelect: 'none' }}>
+      <svg viewBox="0 0 1020 468" aria-label="alexkri.net architecture: a static site and two independent backends behind the Cloudflare edge" style={{ width: '100%', height: 'auto', maxHeight: 430, display: 'block', userSelect: 'none' }}>
         <defs>
           <pattern id="lc-grid" width="22" height="22" patternUnits="userSpaceOnUse">
             <circle cx="1" cy="1" r="0.9" fill="var(--grid-dot)" />
@@ -71,12 +71,12 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
 
         <rect x="228" y="18" width="430" height="432" rx="5" fill="none" stroke="var(--line2)" strokeDasharray="4 4" />
         <text x="242" y="40" fill="var(--ink3)" fontSize="10" fontFamily={MONO} letterSpacing="0.8">CLOUDFLARE · EVERY LOCATION</text>
-        <text x="484" y="66" fill="var(--ink2)" fontSize="10" fontFamily={MONO}>NEEDS NO SERVER</text>
+        <text x="484" y="66" fill="var(--ink2)" fontSize="10" fontFamily={MONO}>NEED NO SERVER</text>
 
         <g {...interactive('oci-vcn', 'OCI network')}>
-          <rect x="690" y="18" width="314" height="432" rx="5" fill="var(--card)" fillOpacity="0.38" stroke={ociSelected ? 'var(--accent)' : hoveredId === 'oci-vcn' ? 'var(--ink2)' : 'var(--line2)'} strokeWidth={ociSelected ? 1.75 : 1} />
-          <text x="706" y="40" fill={ociSelected ? 'var(--accent)' : 'var(--ink)'} fontSize="10" fontWeight="600" fontFamily={MONO} letterSpacing="0.6">OCI FRANKFURT · ALWAYS FREE</text>
-          <text x="706" y="60" fill="var(--ink3)" fontSize="10" fontFamily={MONO}>0 INGRESS RULES · OUTBOUND ONLY</text>
+          <rect x="690" y="222" width="314" height="228" rx="5" fill="var(--card)" fillOpacity="0.38" stroke={ociSelected ? 'var(--accent)' : hoveredId === 'oci-vcn' ? 'var(--ink2)' : 'var(--line2)'} strokeWidth={ociSelected ? 1.75 : 1} />
+          <text x="706" y="246" fill={ociSelected ? 'var(--accent)' : 'var(--ink)'} fontSize="10" fontWeight="600" fontFamily={MONO} letterSpacing="0.6">OCI FRANKFURT · ALWAYS FREE</text>
+          <text x="706" y="266" fill="var(--ink3)" fontSize="10" fontFamily={MONO}>0 INGRESS RULES · OUTBOUND ONLY</text>
         </g>
 
         {CONNECTORS.map((c) => {
@@ -105,10 +105,10 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
               <text x={b.x + 12} y={b.y + 23} fill={active ? 'var(--accent)' : 'var(--ink3)'} fontSize="9.5" fontWeight="600" fontFamily={MONO}>{b.tag}</text>
               <text x={b.x + 12} y={b.y + 47} fill="var(--ink)" fontSize="14" fontWeight="600" fontFamily="var(--font-display)">{b.title}</text>
               <text x={b.x + 12} y={b.y + 68} fill="var(--ink2)" fontSize="10.5" fontFamily={MONO}>{health[b.id] === 'down' ? 'OFFLINE' : b.sub}</text>
-              {answering === b.id && (
+              {answering.includes(b.id) && (
                 <>
                   <circle cx={b.x + b.w - 14} cy={b.y + 20} r="3.5" fill="var(--green)" />
-                  <title>This node answered your last request</title>
+                  <title>This answered your last request</title>
                 </>
               )}
             </g>

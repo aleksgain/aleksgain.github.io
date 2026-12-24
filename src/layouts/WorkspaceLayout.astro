@@ -27,7 +27,7 @@ const wireCount = allPosts.length;
 const articleCount = allPosts.filter((p) => p.data.type === 'article').length;
 
 const navItems = [
-  { id: 'overview', href: '/', label: 'Control Plane', badge: '2×A1', num: '01' },
+  { id: 'overview', href: '/', label: 'Control Plane', badge: 'LIVE', num: '01' },
   { id: 'wire', href: '/wire', label: 'Wire & Blog', badge: String(wireCount), num: '02' },
   { id: 'work', href: '/work', label: 'Architecture', badge: '06', num: '03' },
   { id: 'resume', href: '/resume', label: 'Resume / CV', badge: 'PDF', num: '04' },
@@ -62,7 +62,7 @@ const socials = [
         <a href="/" class="ws-brand">
           <span class="ws-brand__dot" aria-hidden="true"></span>
           <span class="ws-brand__name mono">ALEXKRI.NET</span>
-          <span class="ws-brand__env mono ws-hide-sm">PAGES + 2×A1</span>
+          <span class="ws-brand__env mono ws-hide-sm">PAGES + WORKER + VM</span>
         </a>
       </div>
 
@@ -130,7 +130,7 @@ const socials = [
 
         <div class="ws-divider"></div>
 
-        <!-- Live readout from whichever node answers -->
+        <!-- Live readout from the server; the mode line covers both backends -->
         <div class="ws-telemetry-box">
           <div class="ws-telemetry-box__head">
             <span class="ws-section-label mono" style="margin:0;padding:0;">TELEMETRY</span>

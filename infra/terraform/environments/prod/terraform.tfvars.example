@@ -13,9 +13,3 @@ ssh_public_key = "ssh-ed25519 AAAA... alex@alexkri.net"
 
 cloudflare_account_id = "replace-me"
 cloudflare_zone_id    = "replace-me"
-
-# If an availability domain is out of A1 capacity, move that node:
-# nodes = {
-#   a = { ad_index = 0, update_minute = 5 }
-#   b = { ad_index = 2, update_minute = 35 }
-# }

@@ -1,5 +1,5 @@
 // Command telemetry-api serves the live half of alexkri.net: a snapshot of the
-// node it runs on, a request trace, and the evidence from drills and releases.
+// node it runs on, a request trace, and the evidence it has collected.
 //
 // Rule for this service: never invent a number. A value that cannot be
 // measured is omitted (null), so the UI can say "unavailable".
@@ -11,7 +11,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/netip"
@@ -36,10 +35,7 @@ func envOr(key, fallback string) string {
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit")
-	plan := flag.Bool("plan", false, "print tonight's drill: id kind victim unix-time")
-	reportFlag := flag.Bool("report", false, "print this node's report from the running service")
-	evidenceFlag := flag.Bool("evidence", false, "print the merged evidence from the running service")
-	observeURL := flag.String("observe", "", "probe this URL during a drill and print the observation")
+	plan := flag.Bool("plan", false, "print tonight's drill: id kind unix-time")
 	flag.Parse()
 
 	port := envOr("PORT", "8080")
@@ -48,25 +44,14 @@ func main() {
 	}
 
 	metricsPort := envOr("METRICS_PORT", "9091")
-	switch {
-	case *plan:
+	if *plan {
 		runPlan(os.Stdout)
 		return
-	case *reportFlag:
-		os.Exit(fetch(os.Stdout, "http://127.0.0.1:"+metricsPort+"/report"))
-	case *evidenceFlag:
-		os.Exit(fetch(os.Stdout, "http://127.0.0.1:"+metricsPort+"/evidence"))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if *observeURL != "" {
-		if err := runObserver(ctx, os.Stdout, *observeURL); err != nil {
-			log.Fatal(err)
-		}
-		return
-	}
 	if version == brokenVersion || os.Getenv("DRILL_BROKEN") != "" {
 		version = brokenVersion // set only in the image drill.sh builds to test the rollback
 	}
@@ -105,22 +90,6 @@ func newServer(addr string, h http.Handler) *http.Server {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
-}
-
-func fetch(w io.Writer, url string) int {
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Get(url)
-	if err != nil {
-		return 1
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 1
-	}
-	if _, err := io.Copy(w, resp.Body); err != nil {
-		return 1
-	}
-	return 0
 }
 
 func probe(url string) int {

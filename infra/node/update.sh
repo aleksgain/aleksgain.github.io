@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Converges this node: fetches the tunnel token, pulls the released API image and
-# rolls back if it does not become healthy. Run by alexkri-update.timer, which
-# fires at different times on each node, so a bad release never hits both at once.
+# rolls back if it does not become healthy. Run hourly by alexkri-update.timer. The
+# Worker on Cloudflare serves visitors while this node is out of the tunnel.
 #
 # DRILL_BROKEN=1 starts the current image with a flag that makes its health check
 # fail, to exercise the same rollback on purpose.
@@ -56,7 +56,7 @@ if [[ -n "$broken" || "$target" != "$current" ]]; then changing=true; fi
 
 drain=0
 if $changing && [[ -n "$current" ]]; then
-  # Leave the tunnel first: the other node serves while this one changes.
+  # Leave the tunnel first, so nobody reaches a release that was never checked.
   log "draining for $target"
   start=$SECONDS
   compose stop --timeout 30 cloudflared
@@ -96,7 +96,7 @@ if $changing; then
   # shellcheck disable=SC2016
   record --arg from "$(digest "$current")" --arg to "$to" --arg outcome "$outcome" \
     --argjson drain "$drain" --argjson health "$waited" --arg drill "$broken" \
-    '{type: "release", $node, $at, $from, $to, $outcome, drill: ($drill != ""), drainSeconds: $drain, healthSeconds: $health}' || log "could not record the release"
+    '{type: "release", $at, $from, $to, $outcome, drill: ($drill != ""), drainSeconds: $drain, healthSeconds: $health}' || log "could not record the release"
 fi
 
 if $healthy; then

@@ -12,93 +12,16 @@ import (
 	"time"
 )
 
-func TestPlanCoversEveryKindOnBothNodes(t *testing.T) {
-	seen := map[string]bool{}
-	start := time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC)
-	for i := range 6 {
-		p := planFor(start.AddDate(0, 0, i))
-		seen[p.Kind+p.Victim] = true
-	}
-	if len(seen) != 6 {
-		t.Fatalf("six nights should cover 3 kinds x 2 nodes, got %v", seen)
-	}
-	if p := nextPlan(start.Add(2 * time.Hour)); p.ID != "2026-12-25" {
-		t.Fatalf("after tonight's drill the next one is tomorrow, got %s", p.ID)
-	}
-}
-
-func results(timeline string) []probeResult {
-	out := make([]probeResult, len(timeline))
-	for i := range timeline {
-		out[i] = probeResult{mark: timeline[i], ms: 10}
-	}
-	return out
-}
-
-func night(kind, timeline string, fault int, extra ...event) drill {
-	o := summarise(results(timeline), fault)
-	at := time.Date(2026, 12, 24, 2, 20, 0, 0, time.UTC)
-	events := append([]event{
-		{Type: "drill", Node: "a", ID: "2026-12-24", Kind: kind, Outcome: "ran", At: at},
-		{Type: "observation", Node: "b", ID: "2026-12-24", Kind: kind, Victim: "a", At: at, Observed: &o},
-	}, extra...)
-	return joinDrills(events)[0]
-}
-
-func TestVerdicts(t *testing.T) {
-	rollback := event{Type: "release", Node: "a", Drill: true, Outcome: "rolled_back", At: time.Date(2026, 12, 24, 2, 21, 0, 0, time.UTC)}
-	for _, tc := range []struct {
-		name string
-		got  drill
-		want string
-	}{
-		{"failover with a short gap", night("connector-kill", "abab"+"xxxx"+"bbbbbb"+"abab", 4), "passed"},
-		{"gap longer than predicted", night("connector-kill", "abab"+strings.Repeat("x", 61)+"bb", 4), "failed"},
-		{"victim was never in use", night("connector-kill", "bbbb"+"bbbb", 4), "inconclusive"},
-		{"already failing", night("connector-kill", "abxb"+"bbbb", 4), "inconclusive"},
-		{"bad release rolled back", night("bad-release", "abab"+"bbbb"+"abab", 4, rollback), "passed"},
-		{"bad release without rollback", night("bad-release", "abab"+"bbbb", 4), "failed"},
-		{"broken version served", night("bad-release", "abab"+"b!bb"+"abab", 4, rollback), "failed"},
-		{"observation cut short", night("api-crash", "abab", 4), "inconclusive"},
-	} {
-		if tc.got.Verdict != tc.want {
-			t.Errorf("%s: got %s (%s), want %s", tc.name, tc.got.Verdict, tc.got.Reason, tc.want)
+func TestPlanMatchesTheWorker(t *testing.T) {
+	// The same dates are checked in services/edge/test/edge.test.ts.
+	for date, kind := range map[string]string{"2026-12-25": "api-crash", "2026-12-26": "bad-release", "2026-12-27": "connector-kill"} {
+		day, _ := time.Parse(time.DateOnly, date)
+		if p := planFor(day.Add(23 * time.Hour)); p.ID != date || p.Kind != kind || p.At != day.Add(2*time.Hour+20*time.Minute) {
+			t.Errorf("%s: got %+v, want %s", date, p, kind)
 		}
 	}
-	if d := night("connector-kill", "abab"+"xxbbbb"+"abab", 4); d.VictimBackSeconds == nil || *d.VictimBackSeconds != 3 || d.Observation.LongestGapSeconds != 1 {
-		t.Errorf("wrong timings: %+v", d)
-	}
-}
-
-func TestHalfADrillProvesNothing(t *testing.T) {
-	o := summarise(results("abab"), 2)
-	ds := joinDrills([]event{
-		{Type: "observation", ID: "2026-12-24", Kind: "api-crash", Victim: "a", Observed: &o},
-		{Type: "drill", ID: "2026-12-25", Node: "b", Kind: "api-crash", Outcome: "ran"},
-		{Type: "drill", ID: "2026-12-26", Node: "a", Kind: "api-crash", Outcome: "skipped", Reason: "peer is stale"},
-	})
-	if ds[0].Verdict != "skipped" || ds[1].Verdict != "inconclusive" || ds[2].Verdict != "inconclusive" {
-		t.Fatalf("got %+v", ds)
-	}
-}
-
-func TestObserveSeesFailuresAndTheBrokenVersion(t *testing.T) {
-	n := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n++
-		switch n {
-		case 2:
-			w.WriteHeader(http.StatusBadGateway)
-		case 3:
-			_, _ = w.Write([]byte(`{"node":"a","version":"drill-broken"}`))
-		default:
-			_, _ = w.Write([]byte(`{"node":"b","version":"x"}`))
-		}
-	}))
-	defer srv.Close()
-	o := observe(context.Background(), srv.URL, time.Now().Add(time.Second), 2*time.Second)
-	if o.Timeline != "bx!b" || o.Failed != 1 || o.FaultAtProbe < 1 {
-		t.Fatalf("got %+v", o)
+	if p := nextPlan(time.Date(2026, 12, 25, 2, 20, 0, 0, time.UTC)); p.ID != "2026-12-26" {
+		t.Errorf("once the drill has started the next one is tomorrow, got %s", p.ID)
 	}
 }
 
@@ -131,28 +54,19 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-func TestEvidenceMergesNodes(t *testing.T) {
-	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
-	slots := func(n float64) []float64 {
-		s := make([]float64, len(latencyBucketsMs)+1)
-		s[3] = n
-		return s
-	}
-	own := report{Node: "b", GeneratedAt: now, LatencySlots: map[string][]float64{"PRG": slots(3)}, Probes: []probeCount{{"/.git/config", "git", 1}}}
-	peer := &report{Node: "a", GeneratedAt: now.Add(-time.Hour), LatencySlots: map[string][]float64{"PRG": slots(2), "VIE": {1}}, Probes: []probeCount{{"/.git/config", "git", 4}, {"", "git", 2}}}
-	e := buildEvidence(own, peer, now)
-	if len(e.Latency) != 1 || e.Latency[0].Samples != 5 || len(e.Probes) != 2 || e.Probes[0].Count != 5 {
-		t.Fatalf("bad merge %+v", e)
-	}
-	if e.Nodes[0].Node != "a" || !e.Nodes[0].Stale || e.Nodes[1].Stale {
-		t.Fatalf("bad nodes %+v", e.Nodes)
+func TestSummariseLatency(t *testing.T) {
+	h := make([]float64, len(latencyBucketsMs)+1)
+	h[3] = 5
+	got := summariseLatency(map[string][]float64{"VIE": h, "PRG": h, "XXX": make([]float64, len(h))})
+	if len(got) != 2 || got[0].Colo != "PRG" || got[0].Samples != 5 {
+		t.Fatalf("got %+v", got)
 	}
 }
 
 func TestTrafficCountsVisitorsOnly(t *testing.T) {
 	dir := t.TempDir()
-	_ = os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte("not json\n"+`{"type":"release","node":"a","outcome":"ok","at":"2026-12-24T01:05:00Z"}`+"\n"), 0o600)
-	c := newCollector("a", "r", "", dir)
+	_ = os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte("not json\n"+`{"type":"release","outcome":"ok","at":"2026-12-24T01:05:00Z"}`+"\n"+`{"type":"drill","id":"2026-12-24","outcome":"ran","at":"2026-12-24T02:20:00Z"}`+"\n"), 0o600)
+	c := newCollector("oci", "r", "", dir)
 	h := publicHandler(c, newLimiter(1, 100))
 	ray := map[string]string{"Cf-Ray": "8f0a1b2c3d4e5f60-PRG"}
 	get(h, "/api/infra/live?ms=12.5", ray)
@@ -175,7 +89,7 @@ func TestTrafficCountsVisitorsOnly(t *testing.T) {
 	}
 	c.refreshEvidence(context.Background(), time.Now())
 	var e evidence
-	if err := json.Unmarshal(get(h, "/api/evidence", nil).Body.Bytes(), &e); err != nil || len(e.Releases) != 1 || len(e.Nodes) != 1 {
+	if err := json.Unmarshal(get(h, "/api/evidence", nil).Body.Bytes(), &e); err != nil || len(e.Releases) != 1 || len(e.Events) != 2 || !e.Backends["oci"].Up || e.Source != "oci" {
 		t.Fatalf("bad evidence %+v %v", e, err)
 	}
 }

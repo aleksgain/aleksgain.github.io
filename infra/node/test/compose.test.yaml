@@ -5,7 +5,7 @@ services:
     networks:
       internal:
       egress:
-        aliases: ["connector-${NODE_NAME}"]
+        aliases: [connector]
   telemetry-api:
     healthcheck: { interval: 2s, timeout: 2s, retries: 3, start_period: 2s }
 

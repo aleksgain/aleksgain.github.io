@@ -27,55 +27,32 @@ variable "compartment_id" {
 }
 
 variable "oci_region" {
-  description = "Home region: Always Free A1 and IAM resources must live there"
+  description = "Home region: Always Free compute and IAM resources must live there"
   type        = string
   default     = "eu-frankfurt-1"
 }
 
-variable "nodes" {
-  description = "Control plane nodes, named a and b (the drill planner knows them by name). Each needs its own update_minute, so releases reach them one at a time."
-  type = map(object({
-    ad_index      = number
-    update_minute = number
-    ocpus         = optional(number, 1)
-    memory_gb     = optional(number, 6)
-  }))
-  default = {
-    a = { ad_index = 0, update_minute = 5 }
-    b = { ad_index = 1, update_minute = 35 }
-  }
+variable "shape" {
+  description = "VM.Standard.E2.1.Micro (AMD, 1/8 OCPU, 1 GB) or VM.Standard.A1.Flex (Arm, 1 OCPU, 6 GB). Both are Always Free."
+  type        = string
+  default     = "VM.Standard.E2.1.Micro"
 
   validation {
-    condition     = sum([for n in var.nodes : n.ocpus]) <= 2 && sum([for n in var.nodes : n.memory_gb]) <= 12
-    error_message = "All nodes together must stay within the Always Free A1 allowance: 2 OCPUs and 12 GB."
-  }
-
-  validation {
-    condition     = toset(keys(var.nodes)) == toset(["a", "b"])
-    error_message = "The nodes must be named a and b."
-  }
-
-  validation {
-    condition     = length(distinct([for n in var.nodes : n.ad_index])) == length(var.nodes)
-    error_message = "Nodes must not share an ad_index, or one hardware failure could take both."
-  }
-
-  validation {
-    # Drills run from 02:18 to about 02:25 UTC.
-    condition     = alltrue([for n in var.nodes : n.update_minute < 10 || n.update_minute > 29])
-    error_message = "Keep update_minute out of 10-29, so an update never overlaps a drill."
-  }
-
-  validation {
-    condition     = length(distinct([for n in var.nodes : n.update_minute])) == length(var.nodes)
-    error_message = "Nodes must not share an update_minute, or a bad release would reach them together."
+    condition     = contains(["VM.Standard.E2.1.Micro", "VM.Standard.A1.Flex"], var.shape)
+    error_message = "Only the Always Free shapes are allowed."
   }
 }
 
-variable "ad_override" {
-  description = "Set by get-nodes.sh while it looks for an availability domain with room"
-  type        = map(number)
-  default     = {}
+variable "ad_index" {
+  description = "Which of the availability domains that offer the shape to try first. Has no effect once the node exists."
+  type        = number
+  default     = 0
+}
+
+variable "edge_url" {
+  description = "The Worker in services/edge"
+  type        = string
+  default     = "https://edge.alexkri.net"
 }
 
 variable "ssh_public_key" {
@@ -103,7 +80,7 @@ variable "api_domain" {
 }
 
 variable "api_release" {
-  description = "Image tag the nodes follow. Pin a digest here to freeze releases."
+  description = "Image tag the node follows. Pin a digest here to freeze releases."
   type        = string
   default     = "ghcr.io/aleksgain/alexkri-telemetry:stable"
 }

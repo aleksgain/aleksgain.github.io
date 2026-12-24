@@ -11,8 +11,8 @@ import (
 	"sync"
 )
 
-// latencyBucketsMs are histogram upper bounds. Both nodes must share them, since
-// their counts are added together.
+// latencyBucketsMs are histogram upper bounds, the same as BUCKETS in
+// services/edge/src/stats.ts.
 var latencyBucketsMs = []float64{5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200, 300, 500, 1000, 2500}
 
 // stats are the counters this service exports. No IP address, path or user agent

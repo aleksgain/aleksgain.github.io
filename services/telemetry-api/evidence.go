@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"io"
 	"math"
 	"net/url"
 	"os"
@@ -20,7 +19,6 @@ const (
 	evidenceInterval = time.Minute
 	statsWindow      = "7d"
 	maxEvents        = 120
-	peerStaleAfter   = 30 * time.Minute // reports are exchanged every 10 minutes
 )
 
 type tunnelStats struct {
@@ -29,32 +27,17 @@ type tunnelStats struct {
 	RTTMs       *float64 `json:"rttMs"`
 }
 
-// report is what one node knows. sync.sh stores it in Object Storage, where the
-// other node picks it up, so evidence survives a rebuild without any inbound port.
-type report struct {
-	Node           string               `json:"node"`
-	GeneratedAt    time.Time            `json:"generatedAt"`
-	Version        string               `json:"version"`
-	Healthy        bool                 `json:"healthy"`
-	LatencySlots   map[string][]float64 `json:"latencySlots"`
-	Probes         []probeCount         `json:"probes"`
-	HourlyRequests []int                `json:"hourlyRequests"` // last 24 h, oldest first; null if unknown
-	Tunnel         *tunnelStats         `json:"tunnel"`
-	Events         []event              `json:"events"`
-}
-
 type probeCount struct {
 	Path     string `json:"path"` // empty when the path is not a well-known one
 	Category string `json:"category"`
 	Count    int    `json:"count"`
 }
 
-type nodeSummary struct {
-	Node           string       `json:"node"`
-	GeneratedAt    time.Time    `json:"generatedAt"`
+type backendSummary struct {
+	Up             bool         `json:"up"`
+	Since          *time.Time   `json:"since"`
 	Version        string       `json:"version"`
-	Stale          bool         `json:"stale"`
-	HourlyRequests []int        `json:"hourlyRequests"`
+	HourlyRequests []int        `json:"hourlyRequests"` // last 24 h, oldest first; null if unknown
 	Tunnel         *tunnelStats `json:"tunnel"`
 }
 
@@ -65,86 +48,68 @@ type coloLatency struct {
 	P95Ms   *float64 `json:"p95Ms"`
 }
 
+// evidence mirrors Evidence in src/lib/evidence.ts. The Worker collects this every
+// minute and publishes it with its own half. Visitors only get this version when
+// the Worker is down, so what only the Worker knows stays empty or null.
 type evidence struct {
-	GeneratedAt time.Time     `json:"generatedAt"`
-	Nodes       []nodeSummary `json:"nodes"`
-	NextDrill   drillPlan     `json:"nextDrill"`
-	Drills      []drill       `json:"drills"`
-	Releases    []event       `json:"releases"`
-	Latency     []coloLatency `json:"latency"`
-	Probes      []probeCount  `json:"probes"`
+	GeneratedAt   time.Time                 `json:"generatedAt"`
+	Source        string                    `json:"source"`
+	Backends      map[string]backendSummary `json:"backends"`
+	DrillsEnabled *bool                     `json:"drillsEnabled"`
+	Watching      *string                   `json:"watching"`
+	NextDrill     drillPlan                 `json:"nextDrill"`
+	Drills        []struct{}                `json:"drills"`
+	Releases      []event                   `json:"releases"`
+	Latency       map[string][]coloLatency  `json:"latency"`
+	Probes        []probeCount              `json:"probes"`
+	Events        []event                   `json:"events"`
 }
 
-func (c *collector) buildReport(ctx context.Context, now time.Time) report {
-	r := report{Node: c.node, GeneratedAt: now.UTC(), Version: version, Healthy: c.healthy(), Events: readEvents(filepath.Join(c.dataDir, "events.jsonl"))}
+func (c *collector) buildEvidence(ctx context.Context, now time.Time) evidence {
+	self := backendSummary{Up: true, Version: version}
+	e := evidence{
+		GeneratedAt: now.UTC(), Source: c.node, NextDrill: nextPlan(now),
+		Drills: []struct{}{}, Releases: []event{}, Probes: []probeCount{},
+		Events: readEvents(filepath.Join(c.dataDir, "events.jsonl")),
+	}
+	latency := []coloLatency{}
 	if c.tsdb.base != "" {
-		r.LatencySlots = c.tsdb.latencySlots(ctx)
-		r.Probes = c.tsdb.probes(ctx)
-		r.HourlyRequests = c.tsdb.hourlyRequests(ctx, now)
-		r.Tunnel = c.tsdb.tunnel(ctx)
+		self.HourlyRequests = c.tsdb.hourlyRequests(ctx, now)
+		self.Tunnel = c.tsdb.tunnel(ctx)
+		latency = summariseLatency(c.tsdb.latencySlots(ctx))
+		e.Probes = append(e.Probes, c.tsdb.probes(ctx)...)
 	}
-	return r
-}
-
-func buildEvidence(own report, peer *report, now time.Time) evidence {
-	reports := []report{own}
-	if peer != nil && peer.Node != own.Node {
-		reports = append(reports, *peer)
-	}
-	sort.Slice(reports, func(i, j int) bool { return reports[i].Node < reports[j].Node })
-
-	e := evidence{GeneratedAt: now.UTC(), NextDrill: nextPlan(now), Releases: []event{}, Latency: []coloLatency{}, Probes: []probeCount{}}
-	probes := map[probeKey]int{}
-	merged := map[string][]float64{}
-	var events []event
-	for _, r := range reports {
-		e.Nodes = append(e.Nodes, nodeSummary{r.Node, r.GeneratedAt, r.Version, now.Sub(r.GeneratedAt) > peerStaleAfter, r.HourlyRequests, r.Tunnel})
-		events = append(events, r.Events...)
-		for _, p := range r.Probes {
-			probes[probeKey{p.Category, p.Path}] += p.Count
-		}
-		for colo, slots := range r.LatencySlots {
-			if len(slots) != len(latencyBucketsMs)+1 {
-				continue // written by a version with other buckets
-			}
-			if merged[colo] == nil {
-				merged[colo] = make([]float64, len(slots))
-			}
-			for i, n := range slots {
-				merged[colo][i] += n
-			}
-		}
-	}
-	for k, n := range probes {
-		e.Probes = append(e.Probes, probeCount{k.path, k.category, n})
-	}
+	e.Backends = map[string]backendSummary{c.node: self}
+	e.Latency = map[string][]coloLatency{c.node: latency}
 	sort.Slice(e.Probes, func(i, j int) bool {
 		a, b := e.Probes[i], e.Probes[j]
 		return a.Count > b.Count || a.Count == b.Count && a.Category+a.Path < b.Category+b.Path
 	})
-	for colo, slots := range merged {
-		total := 0.0
-		for _, n := range slots {
-			total += n
-		}
-		if total >= 1 {
-			e.Latency = append(e.Latency, coloLatency{colo, int(math.Round(total)), quantile(0.5, slots), quantile(0.95, slots)})
-		}
-	}
-	sort.Slice(e.Latency, func(i, j int) bool {
-		a, b := e.Latency[i], e.Latency[j]
-		return a.Samples > b.Samples || a.Samples == b.Samples && a.Colo < b.Colo
-	})
-	e.Drills = joinDrills(events)
-	for _, ev := range events {
+	for _, ev := range e.Events {
 		if ev.Type == "release" {
 			e.Releases = append(e.Releases, ev)
 		}
 	}
 	sort.Slice(e.Releases, func(i, j int) bool { return e.Releases[i].At.After(e.Releases[j].At) })
-	e.Drills = e.Drills[:min(len(e.Drills), 30)]
 	e.Releases = e.Releases[:min(len(e.Releases), 20)]
 	return e
+}
+
+func summariseLatency(slots map[string][]float64) []coloLatency {
+	out := []coloLatency{}
+	for colo, h := range slots {
+		total := 0.0
+		for _, n := range h {
+			total += n
+		}
+		if total >= 1 {
+			out = append(out, coloLatency{colo, int(math.Round(total)), quantile(0.5, h), quantile(0.95, h)})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Samples > out[j].Samples || out[i].Samples == out[j].Samples && out[i].Colo < out[j].Colo
+	})
+	return out
 }
 
 func readEvents(path string) []event {
@@ -163,19 +128,6 @@ func readEvents(path string) []event {
 		}
 	}
 	return out[max(0, len(out)-maxEvents):]
-}
-
-func readReport(path string) *report {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	var r report
-	if json.NewDecoder(io.LimitReader(f, 4<<20)).Decode(&r) != nil || r.Node == "" {
-		return nil
-	}
-	return &r
 }
 
 // Queries below use increase_pure, which counts a new series from zero. Plain

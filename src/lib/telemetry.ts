@@ -1,5 +1,6 @@
-// One poller shared by every widget on the page. The API is optional: when it is
-// unreachable the UI keeps the last real snapshot and says how old it is.
+// Polls both backends from this browser, each on its own clock, so what the page
+// says about them is what this visitor can reach. Neither one is required: the UI
+// keeps the last real snapshot of the server and says how old it is.
 
 import { timedGet } from './timing';
 
@@ -28,27 +29,29 @@ export interface Snapshot {
   services: ServiceStatus[];
 }
 
+export type Phase = 'connecting' | 'live' | 'offline';
+
+/** The top level is the OCI server; `edge` is the Worker, which has no host to report on. */
 export interface TelemetryState {
-  phase: 'connecting' | 'live' | 'offline';
+  phase: Phase;
   snapshot: Snapshot | null;
   receivedAt: number | null;
   /** How long the last poll took from this browser. */
   latencyMs: number | null;
+  edge: { phase: Phase; colo: string | null; version: string | null; latencyMs: number | null };
 }
 
 export const API_BASE: string = (import.meta.env.PUBLIC_API_BASE ?? 'https://api.alexkri.net').replace(/\/$/, '');
+export const EDGE_BASE: string = (import.meta.env.PUBLIC_EDGE_BASE ?? 'https://edge.alexkri.net').replace(/\/$/, '');
 
-const STORAGE_KEY = 'cp-last-snapshot';
+const STORAGE_KEY = 'cp-last-snapshot-oci';
 const LIVE_INTERVAL = 10_000;
 const MAX_BACKOFF = 60_000;
 const RETRY_DELAY = 1_000;
 
-export const INITIAL_STATE: TelemetryState = { phase: 'connecting', snapshot: null, receivedAt: null, latencyMs: null };
+export const INITIAL_STATE: TelemetryState = { phase: 'connecting', snapshot: null, receivedAt: null, latencyMs: null, edge: { phase: 'connecting', colo: null, version: null, latencyMs: null } };
 
 let state = INITIAL_STATE;
-let timer: number | undefined;
-let failures = 0;
-let lastMs = 0;
 let started = false;
 const listeners = new Set<() => void>();
 
@@ -73,40 +76,63 @@ function restore() {
   }
 }
 
-async function pull() {
-  window.clearTimeout(timer);
-  if (document.hidden) return; // visibilitychange starts it again
+function poller(base: string, onAnswer: (body: unknown, ms: number) => void, onLost: () => void) {
+  let timer: number | undefined;
+  let failures = 0;
+  let lastMs = 0;
 
-  try {
-    // Tells the API how long the previous poll took: its only source of visitor latency.
-    const res = await timedGet(`${API_BASE}/api/infra/live${lastMs ? `?ms=${lastMs}` : ''}`, 4000);
-    const body: unknown = res.ok ? JSON.parse(res.body) : null;
-    if (!isSnapshot(body)) throw new Error('unexpected response');
-    lastMs = Math.round(res.ms * 10) / 10;
-    failures = 0;
-    const receivedAt = Date.now();
-    set({ phase: 'live', snapshot: body, receivedAt, latencyMs: lastMs });
+  return async function pull() {
+    window.clearTimeout(timer);
+    if (document.hidden) return; // visibilitychange starts it again
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ snapshot: body, receivedAt }));
+      // Tells the backend how long the previous poll took: its only source of visitor latency.
+      const res = await timedGet(`${base}/api/infra/live${lastMs ? `?ms=${lastMs}` : ''}`, 4000);
+      if (!res.ok) throw new Error('unexpected response');
+      const ms = Math.round(res.ms * 10) / 10;
+      onAnswer(JSON.parse(res.body), ms);
+      lastMs = ms;
+      failures = 0;
     } catch {
-      // Private mode or full storage: the in-memory copy is enough.
+      failures++;
+      lastMs = 0;
+      if (failures > 1) onLost(); // one quick retry first
     }
-  } catch {
-    failures++;
-    lastMs = 0;
-    // One quick retry first: during a failover the other node may answer.
-    if (failures > 1) set({ phase: 'offline', latencyMs: null });
-  }
-
-  const delay =
-    failures === 0
-      ? LIVE_INTERVAL
-      : failures === 1
-        ? RETRY_DELAY
-        : Math.min(MAX_BACKOFF, LIVE_INTERVAL * 2 ** (failures - 2)) * (0.8 + Math.random() * 0.4);
-  window.clearTimeout(timer);
-  timer = window.setTimeout(pull, delay);
+    const delay =
+      failures === 0
+        ? LIVE_INTERVAL
+        : failures === 1
+          ? RETRY_DELAY
+          : Math.min(MAX_BACKOFF, LIVE_INTERVAL * 2 ** (failures - 2)) * (0.8 + Math.random() * 0.4);
+    window.clearTimeout(timer);
+    timer = window.setTimeout(pull, delay);
+  };
 }
+
+const polls = [
+  poller(
+    EDGE_BASE,
+    (body, latencyMs) => {
+      const b = body as { node?: string; colo?: string | null; version?: string };
+      if (b?.node !== 'edge') throw new Error('unexpected response');
+      set({ edge: { phase: 'live', colo: b.colo ?? null, version: b.version ?? null, latencyMs } });
+    },
+    () => set({ edge: { ...state.edge, phase: 'offline', latencyMs: null } })
+  ),
+  poller(
+    API_BASE,
+    (body, latencyMs) => {
+      if (!isSnapshot(body)) throw new Error('unexpected response');
+      const receivedAt = Date.now();
+      set({ phase: 'live', snapshot: body, receivedAt, latencyMs });
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ snapshot: body, receivedAt }));
+      } catch {
+        // Private mode or full storage: the in-memory copy is enough.
+      }
+    },
+    () => set({ phase: 'offline', latencyMs: null })
+  ),
+];
 
 export function subscribe(fn: () => void): () => void {
   listeners.add(fn);
@@ -114,9 +140,9 @@ export function subscribe(fn: () => void): () => void {
     started = true;
     restore();
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) void pull();
+      if (!document.hidden) polls.forEach((pull) => void pull());
     });
-    void pull();
+    polls.forEach((pull) => void pull());
   }
   return () => listeners.delete(fn);
 }
@@ -134,13 +160,14 @@ export function formatDuration(seconds: number): string {
 }
 
 /** Short status for the header strip and the rail. */
-export function statusLabel(s: TelemetryState): string {
-  if (s.phase === 'live') return `LIVE · NODE ${s.snapshot?.node.toUpperCase()}`;
-  if (s.phase === 'connecting') return 'CONNECTING';
-  return 'OFFLINE';
+export function statusLabel({ phase, edge }: Pick<TelemetryState, 'phase' | 'edge'>): string {
+  if (phase === 'live' && edge.phase === 'live') return 'BOTH LIVE';
+  if (phase === 'live') return edge.phase === 'offline' ? 'SERVER ONLY' : 'SERVER LIVE';
+  if (edge.phase === 'live') return phase === 'offline' ? 'WORKER ONLY' : 'WORKER LIVE';
+  return phase === 'offline' && edge.phase === 'offline' ? 'OFFLINE' : 'CONNECTING';
 }
 
 export function ageLabel(s: TelemetryState): string {
-  if (s.receivedAt === null) return 'no data yet';
+  if (s.receivedAt === null) return 'never seen';
   return `last seen ${formatDuration((Date.now() - s.receivedAt) / 1000)} ago`;
 }
