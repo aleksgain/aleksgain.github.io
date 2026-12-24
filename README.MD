@@ -49,9 +49,13 @@ PUBLIC_API_BASE=http://127.0.0.1:8080 PUBLIC_EDGE_BASE=http://127.0.0.1:8787 npm
 - `CLOUDFLARE_ANALYTICS_TOKEN` and `CLOUDFLARE_ZONE_ID` (optional, encrypted): add most requested pages, break-in attempts and weekly traffic to the home page, refreshed on each build. The token needs only Zone › Analytics › Read. Without them those cards show API data only, or stay hidden.
 - `PUBLIC_API_BASE`, `PUBLIC_EDGE_BASE` and `PUBLIC_GCP_BASE` (optional): default to `https://api.alexkri.net`, `https://edge.alexkri.net` and the service in `infra/gcp/project.json`. If you change one, update `connect-src` in `public/_headers` too.
 
+## Repository rules
+
+`main` only takes pull requests whose checks pass. That, and every other GitHub setting, lives in [`.github/settings.sh`](.github/settings.sh); change it there and run it again.
+
 ## Writing
 
-Posts live in `src/content/blog/`. `draft: true` hides one everywhere except `npm run dev`.
+Posts live in `src/content/blog/`. `draft: true` hides one everywhere except `npm run dev`. A pull request from a `posts/` branch that only adds feed posts merges itself.
 
 ## License
 
