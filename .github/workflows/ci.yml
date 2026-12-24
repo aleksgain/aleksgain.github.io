@@ -19,22 +19,30 @@ jobs:
     name: What changed
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: read
     outputs:
       code: ${{ steps.files.outputs.code }}
+      drills: ${{ steps.files.outputs.drills }}
     steps:
-      # A pull request with nothing but posts only needs the site to build.
+      # Posts alone only need the site to build. The rehearsal takes 8 minutes,
+      # so it only runs when something it exercises has changed.
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          code=true
+          names='.filename, (.previous_filename // empty)'
           if [[ -n "$PR" ]]; then
-            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
-            grep -qvE '^src/content/blog/[^/]+\.md$' <<< "$files" || code=false
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq ".[] | $names")
+          else
+            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq ".files[] | $names")
           fi
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          code=true drills=false
+          grep -qvE '^src/content/blog/[^/]+\.md$' <<< "$files" || code=false
+          if grep -qE '^(infra/(node|gcp)/|services/|src/lib/(evidence|gcp)\.ts$|\.github/workflows/ci\.yml$|\.node-version$)' <<< "$files"; then drills=true; fi
+          printf 'code=%s\ndrills=%s\n' "$code" "$drills" | tee -a "$GITHUB_OUTPUT"
 
   web:
     name: Site (typecheck, tests, static build)
@@ -95,7 +103,7 @@ jobs:
   drills:
     name: Drill rehearsal (real node, real Worker)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.drills == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
