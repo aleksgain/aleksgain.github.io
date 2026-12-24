@@ -14,7 +14,7 @@ worker=http://127.0.0.1:8787
 cleanup() {
   [[ -z "${wrangler:-}" ]] || kill -- "-$wrangler" 2>/dev/null || true
   (cd "$work/node" 2>/dev/null && docker compose down -v) >/dev/null 2>&1 || true
-  docker rm -f alexkri-edge alexkri-registry >/dev/null 2>&1 || true
+  docker rm -f alexkri-edge alexkri-registry alexkri-cloudrun >/dev/null 2>&1 || true
   docker network rm alexkri-edge >/dev/null 2>&1 || true
   rm -rf "$work"
 }
@@ -28,6 +28,9 @@ docker build -q --build-arg VERSION=rehearsal -t "$release" "$repo/services/tele
 until docker push -q "$release" >/dev/null 2>&1; do sleep 0.5; done
 docker run -d --name alexkri-edge --network alexkri-edge -p 127.0.0.1:8081:80 alexkri-edge:test edge >/dev/null
 
+# The same image as on the VM, started the way infra/gcp/deploy.sh does.
+docker run -d --name alexkri-cloudrun -p 127.0.0.1:8082:8080 --memory 128m --cpus 0.08 -e K_SERVICE=alexkri-api -e NODE_NAME=gcp -e REGION=us-east1 "$release" >/dev/null
+
 mkdir "$work/node"
 cp "$here"/../{compose.yaml,scrape.yml,lib.sh,update.sh,drill.sh} "$here/compose.test.yaml" "$work/node/"
 cat > "$work/node/node.env" <<ENV
@@ -39,7 +42,7 @@ ENV
 echo TUNNEL_TOKEN=unused > "$work/node/tunnel.env"
 "$work/node/update.sh" > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
 
-setsid bash -c "cd '$repo/services/edge' && exec npx wrangler dev test/rehearsal.ts --port 8787 --persist-to '$work/state' --var OCI_URL:http://127.0.0.1:8081" > "$work/wrangler.log" 2>&1 &
+setsid bash -c "cd '$repo/services/edge' && exec npx wrangler dev test/rehearsal.ts --port 8787 --persist-to '$work/state' --var OCI_URL:http://127.0.0.1:8081 --var GCP_URL:http://127.0.0.1:8082" > "$work/wrangler.log" 2>&1 &
 wrangler=$!
 until curl -fsS "$worker/tick" >/dev/null 2>&1; do
   kill -0 "$wrangler" 2>/dev/null || { cat "$work/wrangler.log"; exit 1; }
@@ -78,9 +81,13 @@ drill() { # drill ID KIND EXPECTED-VERDICT
 
 today=$(date -u +%F)
 check "the Worker sees the node" '.backends.oci.up and .backends.oci.version == "rehearsal"'
+check "the Worker sees Cloud Run" '.backends.gcp.up and .backends.gcp.version == "rehearsal"'
 drill 2000-01-01 connector-kill passed
 drill 2000-01-02 api-crash passed
 drill "$today" bad-release passed
+
+docker stop alexkri-cloudrun >/dev/null
+check "the Worker notices that Cloud Run is gone" '.backends.gcp.up == false and .backends.oci.up'
 
 echo "a drill nobody is watching"
 DRILL_PLAN="2000-01-04 api-crash $(($(date +%s) + 12))" "$work/node/drill.sh" >> "$work/log" 2>&1

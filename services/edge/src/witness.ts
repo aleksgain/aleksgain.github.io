@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { DrillKind, DrillPlan, Evidence, NodeEvent, Observation, ProbeCount } from '../../../src/lib/evidence.ts';
+import { GCP_URL } from '../../../src/lib/gcp.ts';
 import { INTERVAL_MS, LEAD_MS, WATCH_MS, joinDrills, nextPlan, planFor, summarise, type Mark } from './drills.ts';
 import type { Env } from './index.ts';
 import { latencyRows, slotFor } from './stats.ts';
@@ -13,6 +14,12 @@ export interface Hit {
   colo: string | null;
   ms: number | null;
   probe: { category: string; path: string } | null;
+}
+
+interface State {
+  up: boolean;
+  since: string;
+  version: string | null;
 }
 
 interface Watch {
@@ -84,12 +91,12 @@ export class Witness extends DurableObject<Env> {
     const plan = override ?? planFor(now); // only the rehearsal passes one
     const at = Date.parse(plan.at);
     // The cron tick before the fault leaves at least LEAD_MS of normal service on record.
-    const up = this.get<{ up: boolean }>('state')?.up === true;
+    const up = this.get<State>('state')?.up === true;
     if (this.env.DRILLS === 'on' && up && now >= at - 2 * 60_000 && now < at - LEAD_MS && this.get<Watch>('watch')?.id !== plan.id) {
       this.put('watch', { id: plan.id, kind: plan.kind, at, start: now, end: at + watchMs, marks: [] } satisfies Watch);
       await this.ctx.storage.setAlarm(now);
     }
-    await this.checkNode(now);
+    await Promise.all([this.checkNode(now), this.checkCloudRun(now)]);
   }
 
   private async checkNode(now: number) {
@@ -103,11 +110,11 @@ export class Witness extends DurableObject<Env> {
       // One miss can be a blip; two in a row is an outage.
       const misses = (this.get<number>('misses') ?? 0) + 1;
       this.put('misses', misses);
-      if (misses >= 2) this.setUp(false, now);
+      if (misses >= 2) this.setUp('state', false, now);
       return;
     }
     this.put('misses', 0);
-    this.setUp(true, now);
+    this.setUp('state', true, now);
     const { events = [], ...rest } = report;
     this.put('oci', rest);
     for (const e of events) {
@@ -116,8 +123,21 @@ export class Witness extends DurableObject<Env> {
     this.sql.exec('DELETE FROM events WHERE k NOT IN (SELECT k FROM events ORDER BY at DESC LIMIT 200)');
   }
 
-  private setUp(up: boolean, now: number) {
-    if (this.get<{ up: boolean }>('state')?.up !== up) this.put('state', { up, since: new Date(now).toISOString() });
+  private setUp(key: string, up: boolean, now: number, version: string | null = null) {
+    const old = this.get<State>(key);
+    if (old?.up !== up || old.version !== version) this.put(key, { up, since: old?.up === up ? old.since : new Date(now).toISOString(), version });
+  }
+
+  /** Cloud Run sleeps until somebody calls, so this also proves that it wakes up. */
+  private async checkCloudRun(now: number) {
+    let version: string | null = null;
+    for (let i = 0; i < 2 && !version; i++) {
+      version = await fetch(`${this.env.GCP_URL ?? GCP_URL}/api/trace`, { headers: { 'User-Agent': PROBE_AGENT }, signal: AbortSignal.timeout(10_000) })
+        .then((res) => (res.ok ? res.json<{ node?: string; version?: string }>() : null))
+        .then((body) => (body?.node === 'gcp' ? (body.version ?? 'unknown') : null))
+        .catch(() => null);
+    }
+    this.setUp('gcp', version !== null, now, version ?? this.get<State>('gcp')?.version ?? null);
   }
 
   /** One burst of probes; it schedules the next one until the drill is over. */
@@ -159,7 +179,8 @@ export class Witness extends DurableObject<Env> {
     this.flush();
     const now = Date.now();
     const oci = this.get<Evidence>('oci');
-    const state = this.get<{ up: boolean; since: string }>('state');
+    const state = this.get<State>('state');
+    const gcp = this.get<State>('gcp');
     const events = this.sql.exec<{ body: string }>('SELECT body FROM events ORDER BY at DESC').toArray().map((r) => JSON.parse(r.body) as NodeEvent);
     const observed = new Map(
       this.sql.exec<{ id: string; kind: DrillKind; body: string }>('SELECT * FROM observations').toArray()
@@ -184,6 +205,7 @@ export class Witness extends DurableObject<Env> {
       backends: {
         edge: { up: true, since: null, version: this.env.VERSION, hourlyRequests: hourly },
         oci: { ...(oci?.backends.oci ?? { version: null, hourlyRequests: null }), up: state?.up ?? null, since: state?.since ?? null },
+        gcp: { up: gcp?.up ?? null, since: gcp?.since ?? null, version: gcp?.version ?? null, hourlyRequests: null },
       },
       drillsEnabled: this.env.DRILLS === 'on',
       watching: this.get<Watch>('watch')?.id ?? null,

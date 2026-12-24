@@ -271,7 +271,7 @@ function Work({ backends }: { backends: Evidence['backends'] }) {
   const max = Math.max(1, ...list.flatMap((b) => b.hours));
   const all = list.reduce((sum, b) => sum + b.total, 0);
   return (
-    <Card title="Who did the work" lead={<><strong>{num(all)}</strong> requests in 24 hours. Every open tab asks both backends, so a gap on one side is an outage.</>}>
+    <Card title="Who did the work" lead={<><strong>{num(all)}</strong> requests in 24 hours. Every open tab asks both, so a gap on one side is an outage.</>}>
       {list.map((b) => (
         <div key={b.id} className="cr-work">
           <div className="cr-work__head">
@@ -303,7 +303,7 @@ export default function ControlRoom({ zone, paths }: { zone: ZoneStats | null; p
     <div className="cr">
       {phase === 'offline' && (
         <p className="cr-card cr-offline" role="status">
-          {e ? 'Both backends stopped answering. This is the last thing they said.' : 'Neither backend is answering, so there are no results to show. The page you are reading does not need them.'}
+          {e ? 'The backends that keep records stopped answering. This is the last thing they said.' : 'The backends that keep records are not answering, so there are no results to show. The page you are reading does not need them.'}
         </p>
       )}
       {phase === 'loading' && <p className="cr-card cr-offline" role="status">Asking how last night went…</p>}

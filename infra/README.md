@@ -77,6 +77,23 @@ The VM calls a drill off if the Worker does not answer or is not watching. If th
 
 To switch drills off, set `DRILLS` to `"off"` in `services/edge/wrangler.jsonc`. The limits are `LIMIT_SECONDS` in `src/lib/evidence.ts`; the Worker and the site both use them.
 
+## Cloud Run
+
+The understudy: the VM's API image, asleep on Google Cloud until a browser finds both other backends gone. The Worker calls it once a minute to prove that it wakes up.
+
+Set it up once, as the project's owner, in Google Cloud Shell. The project needs a linked billing account:
+
+```bash
+git clone --depth 1 https://github.com/aleksgain/aleksgain.github.io && cd aleksgain.github.io
+infra/gcp/setup.sh PROJECT_ID
+```
+
+Then put the project ID and number it prints into `infra/gcp/project.json`, and the service's address into `connect-src` in `public/_headers`. A test fails until both match.
+
+After that, `Release telemetry API` deploys every image. GitHub proves who it is with a short-lived token, so no key is stored anywhere. Google accepts it only from this repository's `main` branch in the `production` environment, and it can only touch this one service.
+
+**Cost.** Google does not stop at the free limits. The service is capped at one instance with 0.08 vCPU, so compute stays about free even under constant load. Requests beyond 2 million a month cost $0.40 per million. The budget alert emails at 50% of one unit of your currency. To stop it all: `gcloud run services delete alexkri-api --region us-east1`.
+
 ## Break glass
 
 There is no SSH by design. Use the OCI serial console, or set `admin_ssh_cidrs = ["<your ip>/32"]`, apply, and remove it afterwards. Then `journalctl -u alexkri-update` on the node.
@@ -86,6 +103,6 @@ There is no SSH by design. Use the OCI serial console, or set `admin_ssh_cidrs =
 - **Idle reclaim.** Oracle may reclaim Always Free VMs that stay under 20% CPU and network for 7 days. This one will. Check whether a Pay As You Go account exempts you; if not, expect a rebuild now and then.
 - **Same region.** Always Free compute only exists in the home region.
 - **1 GB of memory.** The containers are capped at about 500 MB together. There is 2 GB of swap for updates.
-- **Cloudflare is shared.** It carries the site, the Worker and the tunnel. If it goes, everything goes.
+- **Cloudflare is shared.** It carries the site, the Worker and the tunnel. Cloud Run would still answer, but no page would load to ask it.
 - **The Worker's free plan** allows 100,000 requests a day. An open tab uses about 420 an hour.
 - **State contains the tunnel token.** Keep the bucket private.

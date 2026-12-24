@@ -7,6 +7,8 @@ on:
       - "services/edge/**"
       - "services/telemetry-api/probes.json"
       - "src/lib/evidence.ts"
+      - "src/lib/gcp.ts"
+      - "infra/gcp/project.json"
       - ".github/workflows/deploy-edge.yml"
   workflow_dispatch:
 

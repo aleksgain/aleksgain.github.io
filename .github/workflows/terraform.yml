@@ -15,6 +15,7 @@ on:
       - "!infra/**/*.md"
       - "!infra/**/tests/**"
       - "!infra/node/test/**"
+      - "!infra/gcp/**"
       - "!infra/node/compose.local.yaml"
       - "!infra/terraform/bootstrap/**"
   push:

@@ -9,6 +9,8 @@ export { Witness };
 export interface Env {
   WITNESS: DurableObjectNamespace<Witness>;
   OCI_URL: string;
+  /** Only the rehearsal sets this. Production derives it from infra/gcp/project.json. */
+  GCP_URL?: string;
   DRILLS: string;
   VERSION: string;
 }

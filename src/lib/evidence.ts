@@ -2,7 +2,7 @@
 // types; services/telemetry-api/evidence.go mirrors them. Everything here was
 // measured in production; null means nobody measured it.
 
-export type Backend = 'edge' | 'oci';
+export type Backend = 'edge' | 'oci' | 'gcp';
 export type DrillKind = 'connector-kill' | 'api-crash' | 'bad-release';
 export type Verdict = 'passed' | 'failed' | 'inconclusive' | 'skipped';
 
