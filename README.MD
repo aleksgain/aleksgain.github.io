@@ -16,7 +16,7 @@ Browser ─┬─ Cloudflare ─┬─ alexkri.net       → Pages (this repo's 
 | `services/edge/` | The Worker: answers, checks the VM every minute, watches the drills, keeps the history |
 | `services/telemetry-api/` | Go API that runs on the VM and on Cloud Run |
 | `infra/node/` | What runs on the VM: compose stack, self-update, nightly drill |
-| `infra/gcp/` | Cloud Run: one-time setup and deploy script. See [infra/README.md](infra/README.md#cloud-run) |
+| `infra/gcp/` | Which Google project and service Cloud Run uses. See [infra/README.md](infra/README.md#cloud-run) |
 | `infra/terraform/` | OCI, tunnel, vault. Runbook in [infra/README.md](infra/README.md) |
 
 ## Develop
@@ -27,12 +27,7 @@ npm run dev      # drafts are visible here
 npm run check && npm test && npm run build
 ```
 
-To run every failure drill for real, with the VM's stack in Docker and the Worker in `wrangler dev` (Docker, jq and root; about 9 minutes):
-
-```bash
-npm --prefix services/edge ci
-sudo infra/node/test/rehearse.sh
-```
+CI also runs every failure drill for real, on the VM's stack in Docker.
 
 With live backends next to the site:
 
@@ -48,10 +43,6 @@ PUBLIC_API_BASE=http://127.0.0.1:8080 PUBLIC_EDGE_BASE=http://127.0.0.1:8787 npm
 - `GITHUB_TOKEN` (optional, encrypted): shows the yearly commit count. A classic token with `read:user` is enough.
 - `CLOUDFLARE_ANALYTICS_TOKEN` and `CLOUDFLARE_ZONE_ID` (optional, encrypted): add most requested pages, break-in attempts and weekly traffic to the home page, refreshed on each build. The token needs only Zone › Analytics › Read. Without them those cards show API data only, or stay hidden.
 - `PUBLIC_API_BASE`, `PUBLIC_EDGE_BASE` and `PUBLIC_GCP_BASE` (optional): default to `https://api.alexkri.net`, `https://edge.alexkri.net` and the service in `infra/gcp/project.json`. If you change one, update `connect-src` in `public/_headers` too.
-
-## Repository rules
-
-`main` only takes pull requests whose checks pass. That, and every other GitHub setting, lives in [`.github/settings.sh`](.github/settings.sh); change it there and run it again.
 
 ## Writing
 

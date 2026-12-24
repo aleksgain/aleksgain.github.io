@@ -82,12 +82,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: project
-        run: jq -r '"id=\(.projectId)", "number=\(.projectNumber)"' infra/gcp/project.json >> "$GITHUB_OUTPUT"
+        run: jq -r '"id=\(.projectId)", "number=\(.projectNumber)", "region=\(.region)", "service=\(.service)"' infra/gcp/project.json >> "$GITHUB_OUTPUT"
       - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
         with:
           workload_identity_provider: projects/${{ steps.project.outputs.number }}/locations/global/workloadIdentityPools/github/providers/site
           service_account: alexkri-deploy@${{ steps.project.outputs.id }}.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-      - run: infra/gcp/deploy.sh "$IMAGE@$DIGEST"
+      # A revision that fails its startup probe never gets traffic, so the
+      # previous one keeps serving. One instance with 0.08 vCPU and 128 MiB is
+      # about what the free tier covers, even busy all month.
+      - run: |
+          gcloud run deploy "$SERVICE" --quiet \
+            --project "$PROJECT" --region "$REGION" --image "$IMAGE@$DIGEST" \
+            --service-account "alexkri-run@$PROJECT.iam.gserviceaccount.com" \
+            --execution-environment gen1 --cpu 0.08 --memory 128Mi --cpu-boost \
+            --concurrency 1 --max 1 --min 0 --timeout 10 \
+            --startup-probe httpGet.path=/api/trace,periodSeconds=2,timeoutSeconds=2,failureThreshold=15 \
+            --set-env-vars "NODE_NAME=gcp,REGION=$REGION"
         env:
           DIGEST: ${{ needs.build.outputs.digest }}
+          PROJECT: ${{ steps.project.outputs.id }}
+          REGION: ${{ steps.project.outputs.region }}
+          SERVICE: ${{ steps.project.outputs.service }}

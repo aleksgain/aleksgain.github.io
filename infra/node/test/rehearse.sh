@@ -28,7 +28,7 @@ docker build -q --build-arg VERSION=rehearsal -t "$release" "$repo/services/tele
 until docker push -q "$release" >/dev/null 2>&1; do sleep 0.5; done
 docker run -d --name alexkri-edge --network alexkri-edge -p 127.0.0.1:8081:80 alexkri-edge:test edge >/dev/null
 
-# The same image as on the VM, started the way infra/gcp/deploy.sh does.
+# The same image as on the VM, started the way release-api.yml does.
 docker run -d --name alexkri-cloudrun -p 127.0.0.1:8082:8080 --memory 128m --cpus 0.08 -e K_SERVICE=alexkri-api -e NODE_NAME=gcp -e REGION=us-east1 "$release" >/dev/null
 
 mkdir "$work/node"

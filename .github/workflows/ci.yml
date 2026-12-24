@@ -12,7 +12,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Every job name here is required by .github/rulesets/main.json.
+# The branch rules for main require every job here by name. Rename one, and the
+# rules have to follow.
 jobs:
   changes:
     name: What changed
@@ -116,13 +117,9 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "1.17.3"
-      - run: shellcheck -x infra/node/*.sh infra/node/test/rehearse.sh infra/gcp/*.sh .github/settings.sh
+      - run: shellcheck -x infra/node/*.sh infra/node/test/rehearse.sh
       - name: Actions are pinned to a commit
         run: "! grep -rnE '^ *(- )?uses: ' .github/workflows | grep -vE '@[0-9a-f]{40}( |$)'"
-      - name: The rules for main name the jobs that exist
-        run: |
-          diff <(jq -r '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' .github/rulesets/main.json | sort) \
-               <(yq '.jobs[].name' .github/workflows/ci.yml | sort)
       - run: docker compose -f infra/node/compose.yaml config --quiet
       - run: terraform fmt -check -recursive infra/terraform
       - name: Validate bootstrap
