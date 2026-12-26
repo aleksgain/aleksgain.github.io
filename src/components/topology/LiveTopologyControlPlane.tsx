@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three';
 import TopologyDiagram2D from './TopologyDiagram2D';
 import {
-  FINOPS_LEDGER,
   TOPOLOGY_EDGES,
   TOPOLOGY_NODES,
   type TopologyNodeId,
   type TopologyNodeSpec,
 } from '../../data/infrastructure';
+import { PROVIDERS, format, monthly, spendOf } from '../../lib/costs';
 import { topologyHealth, type HealthMap } from '../../lib/health';
 import { ageLabel, formatDuration, statusLabel } from '../../lib/telemetry';
 import { runTrace, type TraceHop, type TraceResult } from '../../lib/trace';
@@ -113,6 +113,8 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
   const snap = telemetry.snapshot;
   const offline = telemetry.phase === 'offline';
   const { data: evidence } = useEvidence();
+  const costs = useEvidence().data?.costs;
+  const bill = monthly(costs);
   const health = topologyHealth(telemetry, evidence);
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [webglReady, setWebglReady] = useState(true);
@@ -925,15 +927,19 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
           <Foot>{snap && !offline ? `Your last round trips · ${snap.requestsLastMinute} req/min on the server` : 'Your last round trips'}</Foot>
         </Kpi>
 
-        <Kpi title="FREE TIER BUDGET" color="var(--green)" value="$0/mo">
+        <Kpi title="MONTHLY BILL" color="var(--green)" value={bill ? format(bill) : '—'}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {FINOPS_LEDGER.slice(0, 3).map((item) => (
-              <div key={item.resource} className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--ink2)' }}>
-                <span>{item.resource.replace('OCI ', '')}</span>
-                <span style={{ color: 'var(--ink3)' }}>{item.usedPct}%</span>
-              </div>
-            ))}
+            {PROVIDERS.map((p) => {
+              const spend = spendOf(costs?.[p.id]);
+              return (
+                <div key={p.id} className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--ink2)' }}>
+                  <span>{p.name}</span>
+                  <span style={{ color: 'var(--ink3)' }}>{spend ? format(spend) : '—'}</span>
+                </div>
+              );
+            })}
           </div>
+          <Foot>{bill ? 'The rest is the domain name' : 'Waiting for the providers'}</Foot>
         </Kpi>
       </div>
 

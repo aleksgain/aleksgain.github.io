@@ -40,6 +40,16 @@ module "compute" {
   edge_url         = var.edge_url
 }
 
+module "costs" {
+  source = "../../modules/costs"
+
+  project_name   = var.project_name
+  tenancy_ocid   = var.tenancy_ocid
+  compartment_id = var.compartment_id
+  oci_region     = var.oci_region
+  email          = replace(var.alert_email, "@", "+oci-costs@") # OCI wants one per user
+}
+
 # Alerts if anything here stops being free.
 resource "oci_budget_budget" "always_free_guardrail" {
   count          = var.enable_budget_guardrail ? 1 : 0

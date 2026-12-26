@@ -74,9 +74,9 @@ const socials = [
       </div>
 
       <div class="ws-top__right">
-        <a href="/#drills" class="ws-pill mono" title="Built to stay inside the free tiers">
+        <a href="/#costs" class="ws-pill mono" title="What this site costs">
           <span class="ws-pill__dot"></span>
-          <span data-top-cost>$0.00/MO</span>
+          <span data-top-cost>THE BILL</span>
         </a>
         <span class="ws-pill ws-pill--muted mono ws-hide-sm" data-top-host>
           0 INGRESS RULES
@@ -232,6 +232,35 @@ const socials = [
     });
 
   })();
+</script>
+
+<script>
+  import { format, monthly, type Costs } from '../lib/costs';
+  import { EDGE_BASE } from '../lib/telemetry';
+
+  // The total changes a few times a month, so one question an hour is plenty.
+  const KEY = 'ws-costs';
+  async function costs(): Promise<Costs | undefined> {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+      if (saved && Date.now() - saved.at < 3_600_000) return saved.costs;
+    } catch {}
+    const res = await fetch(`${EDGE_BASE}/api/evidence`, { signal: AbortSignal.timeout(6000) });
+    const { costs } = await res.json();
+    if (monthly(costs)) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), costs }));
+      } catch {}
+    }
+    return costs;
+  }
+  costs()
+    .then((c) => {
+      const total = monthly(c);
+      const pill = document.querySelector('[data-top-cost]');
+      if (total && pill) pill.textContent = `${format(total)}/MO`;
+    })
+    .catch(() => {});
 </script>
 
 <script>

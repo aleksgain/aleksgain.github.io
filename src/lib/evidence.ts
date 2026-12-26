@@ -2,6 +2,8 @@
 // types; services/telemetry-api/evidence.go mirrors them. Everything here was
 // measured in production; null means nobody measured it.
 
+import type { Costs } from './costs.ts';
+
 export type Backend = 'edge' | 'oci' | 'gcp';
 export type DrillKind = 'connector-kill' | 'api-crash' | 'bad-release';
 export type Verdict = 'passed' | 'failed' | 'inconclusive' | 'skipped';
@@ -84,6 +86,8 @@ export interface Evidence {
   releases: NodeEvent[];
   latency: Partial<Record<Backend, LatencyRow[]>>;
   probes: ProbeCount[];
+  /** Only the Worker asks the providers. */
+  costs?: Costs;
 }
 
 /** How long the OCI node may stay away, in seconds. The Worker judges against this. */

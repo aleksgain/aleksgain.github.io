@@ -57,6 +57,9 @@ func main() {
 	}
 
 	c := newCollector(envOr("NODE_NAME", "local"), envOr("REGION", envOr("OCI_REGION", "local")), envOr("VM_URL", ""), envOr("DATA_DIR", "/data"))
+	if onCloudRun {
+		c.costs = newCosts(os.Getenv("GCP_PROJECT"), os.Getenv("K_SERVICE"))
+	}
 	go c.run(ctx)
 
 	public := newServer(":"+port, publicHandler(c, newLimiter(2, 60)))
@@ -146,6 +149,9 @@ func publicHandler(c *collector, l *limiter) http.Handler {
 		w.Header().Set("Server-Timing", fmt.Sprintf("app;dur=%.3f", msSince(start)))
 		writeJSON(w, body)
 	})
+	if c.costs != nil {
+		mux.HandleFunc("GET /api/costs", c.costs.handler)
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if k, ok := classify(r.URL.Path); ok {
 			c.stats.probe(k)
@@ -194,6 +200,9 @@ func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
 	r.ResponseWriter.WriteHeader(status)
 }
+
+// Unwrap lets a handler reach the connection's deadlines.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // count leaves out health checks and our own drill probes, so traffic figures
 // are about visitors.

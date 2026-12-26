@@ -78,3 +78,8 @@ html[data-theme='light'] { --oci: #a8650f; --edge: #2a6fb0; --gcp: #6a52b8; }
   .cr-facts { grid-template-columns: 1fr 1fr; }
   .cr-rows--lat li { grid-template-columns: 58px minmax(0, 1fr) 52px 48px; gap: 8px; }
 }
+
+.cr-foot { margin-top: 16px; }
+.cr-slider { display: flex; align-items: center; gap: 14px; margin: 4px 0 20px; color: var(--ink); }
+.cr-slider input { flex: 1; min-width: 0; height: 28px; accent-color: var(--accent); cursor: pointer; }
+.cr-slider output { min-width: 92px; text-align: right; font-size: 18px; font-weight: 600; }

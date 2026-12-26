@@ -24,6 +24,7 @@ Its own state stays local; the bucket is the only thing in it.
 |---|---|
 | Secret | `CLOUDFLARE_API_TOKEN`: Account › Cloudflare Tunnel › Edit, Account › Workers Scripts › Edit, Zone › Workers Routes › Edit, Zone › DNS › Edit; this account and zone only |
 | Secret | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID` |
+| Secret | `CLOUDFLARE_COSTS_TOKEN`: Account › Billing › Read, Account › Account Analytics › Read. The Worker gets a copy, so nothing more than that |
 | Secret | `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_PRIVATE_KEY_PEM`, `OCI_COMPARTMENT_ID` |
 | Variable | `OCI_NAMESPACE` (bootstrap output), `OCI_SSH_PUBLIC_KEY`, `OCI_REGION`, `TF_STATE_BUCKET` |
 
@@ -87,6 +88,16 @@ The project and service are named in `infra/gcp/project.json`, and the service's
 
 **Cost.** Google does not stop at the free limits. The service is capped at one instance with 0.08 vCPU, so compute stays about free even under constant load. Requests beyond 2 million a month cost $0.40 per million. The budget alert emails at 50% of one unit of your currency. To stop it all: `gcloud run services delete alexkri-api --region us-east1`.
 
+## Costs
+
+The Worker asks each provider once an hour what it has charged this month. If one does not answer, the site shows no total.
+
+- **Cloudflare:** the billing and analytics APIs, with `CLOUDFLARE_COSTS_TOKEN`. `Deploy the Worker` passes it on.
+- **Oracle:** the Usage API, as a user that can read cost reports and nothing else (`modules/costs`). The Terraform workflow stores its key in the Worker as `OCI_COSTS`, once. To rotate: `terraform apply -replace=module.costs.tls_private_key.costs`, delete the secret from the Worker, and run the workflow again.
+- **Google:** has no API for this. Its billing export writes to the BigQuery dataset `billing`, and Cloud Run reads that as `alexkri-run`, at `/api/costs`. It needs `roles/bigquery.jobUser` and `roles/monitoring.viewer` on the project and `READER` on the dataset. The export only holds data from the day it was switched on.
+
+Free allowances, list prices and the price of the domain are constants in `src/lib/costs.ts`. `npx wrangler tail alexkri-edge` shows what a provider said when it refused.
+
 ## Break glass
 
 There is no SSH by design. Use the OCI serial console, or set `admin_ssh_cidrs = ["<your ip>/32"]`, apply, and remove it afterwards. Then `journalctl -u alexkri-update` on the node.
@@ -98,4 +109,4 @@ There is no SSH by design. Use the OCI serial console, or set `admin_ssh_cidrs =
 - **1 GB of memory.** The containers are capped at about 500 MB together. There is 2 GB of swap for updates.
 - **Cloudflare is shared.** It carries the site, the Worker and the tunnel. Cloud Run would still answer, but no page would load to ask it.
 - **The Worker's free plan** allows 100,000 requests a day. An open tab uses about 420 an hour.
-- **State contains the tunnel token.** Keep the bucket private.
+- **State contains the tunnel token** and the key that reads Oracle's cost reports. Keep the bucket private.

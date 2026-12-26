@@ -114,6 +114,7 @@ export default function CommandPalette() {
           setOpen(false);
         },
       },
+      { id: 'nav-costs', group: 'Navigate', label: 'What this site costs', meta: '/#costs', href: '/#costs' },
       { id: 'nav-drill', group: 'Navigate', label: 'Last night\'s failure drill', meta: '/#drills', href: '/#drills' },
       { id: 'nav-home', group: 'Navigate', label: '01 · Control Plane & 3D Topology', meta: '/', href: '/' },
       { id: 'nav-wire', group: 'Navigate', label: '02 · DevSecOps Wire & Long-Form Blog', meta: '/wire', href: '/wire' },

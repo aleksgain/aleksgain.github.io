@@ -2,6 +2,7 @@
 import { getPosts } from '../lib/posts';
 import WorkspaceLayout from '../layouts/WorkspaceLayout.astro';
 import ControlRoom from '../components/control/ControlRoom';
+import CostRoom from '../components/control/Costs';
 import LiveTopologyControlPlane from '../components/topology/LiveTopologyControlPlane';
 import certifications from '../data/certifications.json';
 import personal from '../data/personal.json';
@@ -105,11 +106,22 @@ const fmtDate = (d: Date) =>
       <ControlRoom client:visible zone={zone} paths={paths} />
     </section>
 
+    <!-- What it costs, from the providers' own billing APIs -->
+    <section class="cp-section" id="costs">
+      <div class="cp-section__head">
+        <div>
+          <div class="mono cp-kicker">03 // THREE CLOUDS, THREE BILLS</div>
+          <h2 class="serif cp-h2">What it costs</h2>
+        </div>
+      </div>
+      <CostRoom client:visible />
+    </section>
+
     <!-- Featured Deep-Dive Articles + Latest Curated Wire -->
     <section class="cp-section">
       <div class="cp-section__head">
         <div>
-          <div class="mono cp-kicker">03 // SIGNAL OVER NOISE · UPDATED DAILY</div>
+          <div class="mono cp-kicker">04 // SIGNAL OVER NOISE · UPDATED DAILY</div>
           <h2 class="serif cp-h2">Latest from the DevSecOps Wire</h2>
         </div>
         <a href="/wire" class="mono cp-link-pill">BROWSE ALL {allEntries.length} →</a>
@@ -169,7 +181,7 @@ const fmtDate = (d: Date) =>
     <section class="cp-section">
       <div class="cp-section__head">
         <div>
-          <div class="mono cp-kicker">04 // PRODUCTION TRACK RECORD</div>
+          <div class="mono cp-kicker">05 // PRODUCTION TRACK RECORD</div>
           <h2 class="serif cp-h2">Selected Infrastructure Work</h2>
         </div>
         <a href="/work" class="mono cp-link-pill">INTERACTIVE MATRIX →</a>
@@ -211,7 +223,7 @@ const fmtDate = (d: Date) =>
 </WorkspaceLayout>
 
 <style>
-  #drills { scroll-margin-top: 66px; }
+  #drills, #costs { scroll-margin-top: 66px; }
   .cp-page {
     max-width: 1200px;
     margin: 0 auto;
