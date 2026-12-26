@@ -1,12 +1,11 @@
 ---
 title: "A Website That Survives Losing Its Servers"
-pubDate: 2026-12-23T10:00:00Z
+pubDate: 2026-12-27T09:00:00Z
 category: "Infra"
 type: "article"
 source: "Alex Gain"
-draft: true
 featured: true
-summary: "How alexkri.net ended up on three clouds that do not need each other, for $0 a month, and why the first two designs were wrong."
+summary: "How alexkri.net ended up on three clouds for the price of its domain name, why the first two designs were wrong, and what still takes it down."
 tags:
   - "OCI"
   - "CloudflareWorkers"
@@ -16,7 +15,9 @@ tags:
   - "FinOps"
 ---
 
-I wanted this site to show how I build infrastructure instead of just describing it. The first design moved everything onto one free VM. It would have worked. It would also have swapped a global CDN for a single server that Oracle is allowed to reclaim.
+This is a blog. It does not need three clouds. I wanted it to show how I run infrastructure instead of just describing it, so the blog is the excuse and the way it runs is the point.
+
+The first design moved everything onto one free VM. It would have worked. It would also have swapped a global CDN for a single server that Oracle is allowed to reclaim.
 
 The second design had two of those servers, in separate availability domains. It was a good design with one flaw: Oracle had no servers. I asked for two free Arm machines for the better part of a day and got none.
 
@@ -28,7 +29,7 @@ That was the useful part. Two copies of the same thing, from the same provider, 
 - **Backend one** is a Cloudflare Worker with a small SQLite database. It has no server to lose.
 - **Backend two** is a small AMD machine in Oracle's Frankfurt region, with an eighth of a core and 1 GB of memory.
 
-They are different platforms, written in different languages and released separately. The understudy is Google Cloud Run, which holds the server's container image and sleeps until somebody calls. Your browser turns to it only when the other two are gone, and gets there without passing through Cloudflare.
+They run on different platforms, in different languages, and are released separately. The understudy is Google Cloud Run, which holds the server's container image and sleeps until somebody calls. Your browser turns to it only when the other two are gone, and gets there without passing through Cloudflare.
 
 Your browser asks the first two itself, and the map on the front page shows what your browser could reach, not what one server claims about the other.
 
@@ -55,6 +56,20 @@ Three rules keep the drills honest:
 - **The prediction comes first.** Each fault has a maximum outage written down in the code. If reality is worse, the page says the prediction failed.
 - **Half a measurement is no measurement.** If the server was already struggling, or the Worker missed too much, there is no verdict.
 - **Safety beats data.** The server refuses to break itself unless the Worker is up and watching, and a cancelled drill is published too.
+
+The first nights went like this. Crashing the API cost two seconds, against a limit of 20. A release built to fail cost 50, against a limit of 180: the server noticed, went back to the previous version and refused the bad one.
+
+## What it costs
+
+For a while the top of this site said $0.00 a month. I had typed that in. On a site about not making numbers up, that was embarrassing, and it was also wrong: the domain name costs $11.86 a year.
+
+So now it asks. Cloudflare and Oracle have billing APIs, and the Worker has read-only access to both. Google has no API that tells you what you have spent. It writes the bill to a database, and Cloud Run looks it up with its own identity. If one of them does not answer, there is no total.
+
+The answer is $0.99 a month, and all of it is the name.
+
+Being free is a constraint, not a strategy, so the more useful question is what happens when it stops being free. On 26 December the site had room for about 300 times its traffic before Cloudflare's free plan was full. The first thing to run out would be database writes, not requests. A thousand times the traffic would cost about $5 more a month.
+
+The worst case is less friendly, and I got it wrong at first. Cloud Run is limited to one small instance, so I assumed the bill was limited too. Compute is. Requests are not: Google charges for each one, and anybody can send them. The fix is a spend cap, which Google Cloud has offered for Cloud Run since autumn. When the month's money is gone, the understudy stops. I would rather lose a backup than win an invoice.
 
 ## What it does not survive
 

@@ -33,6 +33,7 @@ test('what if', () => {
   // 1M a day: 30M Worker requests and 30M object requests a month.
   assert.ok(Math.abs(whatIf(10_000, 100, fixed).extra - (5 + 20.045 * 0.3 + 30 * 0.15 + 70)) < 1e-9);
   assert.equal(onlyCloudRun(1, 100).extra, 0);
-  const swamped = onlyCloudRun(1e6, 100);
-  assert.ok(swamped.served < 0.01 && swamped.extra > 9 && swamped.extra < 12, JSON.stringify(swamped));
+  // 100M a day: compute stops at one busy instance, requests do not stop.
+  const flood = onlyCloudRun(1e6, 100).extra;
+  assert.ok(flood > 1199 && flood < 1201, String(flood));
 });
