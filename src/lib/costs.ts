@@ -24,11 +24,12 @@ export interface Costs {
   google: ProviderCosts | null;
 }
 
+/** `stop` is how the account is set up, so it is typed in. Update it if a plan or the cap changes. */
 export const PROVIDERS = [
-  { id: 'cloudflare', name: 'Cloudflare', what: 'Site, Worker, DNS and tunnel' },
-  { id: 'oracle', name: 'Oracle', what: 'One small server, its disk and a vault' },
-  { id: 'google', name: 'Google', what: 'Cloud Run, asleep between checks' },
-] as const satisfies { id: keyof Costs; name: string; what: string }[];
+  { id: 'cloudflare', name: 'Cloudflare', what: 'Site, Worker, DNS and tunnel', stop: 'Free plan. Past the daily limits it returns errors, not invoices.' },
+  { id: 'oracle', name: 'Oracle', what: 'One small server, its disk and a vault', stop: 'Always Free account. It cannot be charged unless I upgrade it.' },
+  { id: 'google', name: 'Google', what: 'Cloud Run, asleep between checks', stop: 'The only one that would bill. One small instance at most, and a spend cap that switches it off.' },
+] as const satisfies { id: keyof Costs; name: string; what: string; stop: string }[];
 
 /** Free allowances. Checked on 26 December 2026. */
 export const METERS: Record<MeterId, { name: string; free: number; per: 'day' | 'month' }> = {
@@ -78,11 +79,9 @@ export interface WhatIf {
   visits: number;
   /** Extra dollars a month on top of today's bill. */
   extra: number;
-  /** Share of the requests that would get an answer. */
-  served: number;
 }
 
-/** Cloud Run is capped at one instance that takes one request at a time. */
+/** From release-api.yml. Google rounds a request up to 0.1 s. */
 export const RUN = { vcpu: 0.08, gib: 0.125, secondsPerRequest: 0.1 };
 
 /** What the site uses in a day by itself, however many people come. */
@@ -121,20 +120,22 @@ export function whatIf(times: number, visits: number, fixed: Fixed): WhatIf & { 
   const extra = overFree
     ? 5 + Math.max(0, ((v + fixed.worker) * DAYS) / 1e6 - 10) * 0.3 + roundUp((v + fixed.object) * DAYS - 1e6) * 0.15 + roundUp((v * ROWS + fixed.rows) * DAYS - 50e6)
     : 0;
-  return { visits: v, extra, served: 1, overFree };
+  return { visits: v, extra, overFree };
 }
 
-/** The same traffic with the Worker and the server both gone for a month. */
+/**
+ * The same traffic with the Worker and the server both gone for a month. The
+ * service is capped at one instance, which limits compute but not requests:
+ * Google charges for every one that is answered.
+ */
 export function onlyCloudRun(times: number, visits: number): WhatIf {
   const v = visits * times;
-  const most = 86_400 / RUN.secondsPerRequest;
-  const served = Math.min(v, most);
-  const month = served * DAYS;
-  const busy = month * RUN.secondsPerRequest;
+  const month = v * DAYS;
+  const busy = Math.min(month * RUN.secondsPerRequest, DAYS * 86_400);
   // Google's free tier, then its list prices.
   const extra =
     Math.max(0, busy * RUN.vcpu - 180_000) * 0.000024 +
     Math.max(0, busy * RUN.gib - 360_000) * 0.0000025 +
     (Math.max(0, month - 2e6) / 1e6) * 0.4;
-  return { visits: v, extra, served: v > 0 ? served / v : 1 };
+  return { visits: v, extra };
 }

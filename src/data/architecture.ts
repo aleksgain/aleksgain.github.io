@@ -118,7 +118,7 @@ export const CASE_STUDIES: CaseStudy[] = [
     title: 'Three Clouds, One Broken Nightly (This Site)',
     company: 'alexkri.net',
     period: '2026',
-    impactMetric: '3 clouds · $0',
+    impactMetric: '3 clouds · $1 a month',
     impactLabel: '0 ingress rules · self-updating',
     summary:
       'This site: static pages on Cloudflare Pages, plus a live API that runs as a Cloudflare Worker and as a small server on Oracle Cloud, with Google Cloud Run on standby. Any two of them can disappear and the third keeps answering.',

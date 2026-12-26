@@ -51,8 +51,6 @@ To use the Arm shape instead, set `shape` to `VM.Standard.A1.Flex` in `environme
 
 **6. Check.** Allow about ten minutes for first boot, then `curl https://api.alexkri.net/api/trace`. On the AMD shape, allow twenty.
 
-**7. Publish the article:** remove `draft: true`.
-
 ## Day to day
 
 | Task | How |
@@ -86,7 +84,7 @@ The project and service are named in `infra/gcp/project.json`, and the service's
 
 `Release telemetry API` deploys every image. GitHub proves who it is with a short-lived token, so no key is stored anywhere. Google accepts it only from this repository's `main` branch in the `production` environment, and it can only touch this one service.
 
-**Cost.** Google does not stop at the free limits. The service is capped at one instance with 0.08 vCPU, so compute stays about free even under constant load. Requests beyond 2 million a month cost $0.40 per million. The budget alert emails at 50% of one unit of your currency. To stop it all: `gcloud run services delete alexkri-api --region us-east1`.
+**Cost.** Google does not stop at the free limits. The service is capped at one instance with 0.08 vCPU, so compute stays about free even under constant load. Requests beyond 2 million a month cost $0.40 per million. Anybody can send those, so put a spend cap on it: Billing → Budgets & alerts → create a budget with **Spend cap enforcement**, this project, service Cloud Run. An alert alone stops nothing. If you change the cap or a plan, change what the site says about it: `PROVIDERS` in `src/lib/costs.ts`. To stop it all: `gcloud run services delete alexkri-api --region us-east1`.
 
 ## Costs
 

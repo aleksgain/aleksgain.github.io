@@ -83,3 +83,7 @@ html[data-theme='light'] { --oci: #a8650f; --edge: #2a6fb0; --gcp: #6a52b8; }
 .cr-slider { display: flex; align-items: center; gap: 14px; margin: 4px 0 20px; color: var(--ink); }
 .cr-slider input { flex: 1; min-width: 0; height: 28px; accent-color: var(--accent); cursor: pointer; }
 .cr-slider output { min-width: 92px; text-align: right; font-size: 18px; font-weight: 600; }
+
+.cr-stops { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 14px 24px; }
+.cr-stops dt { font-weight: 600; color: var(--ink); }
+.cr-stops dd { margin: 3px 0 0; line-height: 1.5; }
