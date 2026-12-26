@@ -24,11 +24,12 @@ export interface Costs {
   google: ProviderCosts | null;
 }
 
+/** `stop` is how the account is set up, so it is typed in. Update it if a plan or the cap changes. */
 export const PROVIDERS = [
-  { id: 'cloudflare', name: 'Cloudflare', what: 'Site, Worker, DNS and tunnel' },
-  { id: 'oracle', name: 'Oracle', what: 'One small server, its disk and a vault' },
-  { id: 'google', name: 'Google', what: 'Cloud Run, asleep between checks' },
-] as const satisfies { id: keyof Costs; name: string; what: string }[];
+  { id: 'cloudflare', name: 'Cloudflare', what: 'Site, Worker, DNS and tunnel', stop: 'Free plan. Past the daily limits it returns errors, not invoices.' },
+  { id: 'oracle', name: 'Oracle', what: 'One small server, its disk and a vault', stop: 'Always Free account. It cannot be charged unless I upgrade it.' },
+  { id: 'google', name: 'Google', what: 'Cloud Run, asleep between checks', stop: 'The only one that would bill. One small instance at most, and a spend cap that switches it off.' },
+] as const satisfies { id: keyof Costs; name: string; what: string; stop: string }[];
 
 /** Free allowances. Checked on 26 December 2026. */
 export const METERS: Record<MeterId, { name: string; free: number; per: 'day' | 'month' }> = {

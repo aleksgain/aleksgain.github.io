@@ -36,6 +36,20 @@ function Bill({ costs }: { costs: Costs }) {
   );
 }
 
+function Stops() {
+  return (
+    <article className="cr-card">
+      <h3 className="serif cr-h">What stops the bill</h3>
+      <p className="cr-lead">A budget alert is an email. These stop by themselves, and the pages stay up without any of them.</p>
+      <dl className="cr-stops">
+        {PROVIDERS.map((p) => (
+          <div key={p.id}><dt>{p.name}</dt><dd>{p.stop}</dd></div>
+        ))}
+      </dl>
+    </article>
+  );
+}
+
 function Allowances({ usage }: { usage: [MeterId, number][] }) {
   return (
     <article className="cr-card">
@@ -69,10 +83,10 @@ function WhatIf({ visits, fixed }: { visits: number; fixed: Fixed }) {
   const room = headroom(visits, fixed);
   const story = alone
     ? r.extra > 0
-      ? 'Cloud Run may only use one small instance, so compute stays under a dollar. Requests have no such limit: $0.40 for every million it answers. Whether one instance could answer that many is not something I have tested.'
+      ? 'Cloud Run may only use one small instance, so compute stays under a dollar. Requests have no such limit: $0.40 for every million it answers. The spend cap ends it if that gets out of hand.'
       : 'Still free. The understudy could cover for a whole month.'
     : normal.overFree
-      ? 'Cloudflare’s free plan ends here and the paid one starts at $5. Oracle and Google charge nothing extra: the server costs the same however busy it is. Whether it keeps up is another question, and I have not tested that.'
+      ? 'Cloudflare’s free plan ends here. It would return errors, not a bill; staying up would take the paid plan, from $5. Oracle and Google charge nothing extra: the server costs the same however busy it is. Whether it keeps up is another question, and I have not tested that.'
       : 'Nobody would send a bill.';
   return (
     <article className="cr-card">
@@ -123,6 +137,7 @@ export default function CostRoom() {
         <Bill costs={costs} />
         {usage.length > 0 && <Allowances usage={usage} />}
       </div>
+      <Stops />
       {visits > 0 && fixed && <WhatIf visits={visits} fixed={fixed} />}
     </div>
   );

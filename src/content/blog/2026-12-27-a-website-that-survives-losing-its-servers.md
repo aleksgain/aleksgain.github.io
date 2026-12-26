@@ -69,7 +69,17 @@ The answer is $0.99 a month, and all of it is the name.
 
 Being free is a constraint, not a strategy, so the more useful question is what happens when it stops being free. On 26 December the site had room for about 300 times its traffic before Cloudflare's free plan was full. The first thing to run out would be database writes, not requests. A thousand times the traffic would cost about $5 more a month.
 
-The worst case is less friendly, and I got it wrong at first. Cloud Run is limited to one small instance, so I assumed the bill was limited too. Compute is. Requests are not: Google charges for each one, and anybody can send them. The fix is a spend cap, which Google Cloud has offered for Cloud Run since autumn. When the month's money is gone, the understudy stops. I would rather lose a backup than win an invoice.
+## What stops the bill
+
+A budget alert is an email. It arrives after the money is spent, and only helps if I read it. So every cloud here has something that stops by itself:
+
+- **Cloudflare** is on the free plan. Past the daily limits, the Worker returns errors instead of invoices.
+- **Oracle** is an Always Free account. It cannot be charged unless I upgrade it.
+- **Google** is the only one that would send a bill, so it is the only one that needed work. The service may use one small instance, and a spend cap switches it off when the month's money is gone.
+
+I got that last one wrong at first. I had limited Cloud Run to one instance and assumed that limited the bill. It limits compute. Requests are charged separately, and anybody can send them.
+
+All three fail in the same direction: I lose a backend, not money. The pages themselves are static files, so they stay up either way.
 
 ## What it does not survive
 
