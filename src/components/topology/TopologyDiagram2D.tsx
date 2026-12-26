@@ -21,6 +21,15 @@ const BOXES: { id: TopologyNodeId; x: number; y: number; w: number; h: number; t
   { id: 'cf-tunnel', x: 484, y: 296, w: 150, h: 88, tag: 'TUNNEL', title: 'cloudflared', sub: 'api.alexkri.net', accent: 'var(--cyan)' },
   { id: 'node-gcp', x: 794, y: 84, w: 176, h: 88, tag: 'STANDBY', title: 'Cloud Run', sub: 'same Go API', accent: 'var(--gcp)' },
   { id: 'node-oci', x: 794, y: 296, w: 176, h: 88, tag: 'BACKEND 2', title: 'The server', sub: 'Go API · metrics', accent: 'var(--green)' },
+  { id: 'github', x: 484, y: 500, w: 150, h: 88, tag: 'SOURCE', title: 'GitHub', sub: 'code and posts', accent: 'var(--ink3)' },
+];
+
+/** How releases travel. The server's line points at GitHub: it asks, nobody can push to it. */
+const RELEASES: { end: TopologyNodeId; d: string; label: string; lx: number; ly: number }[] = [
+  { end: 'pages', d: 'M 634 524 L 648 524 L 648 128 L 634 128', label: 'MERGE', lx: 648, ly: 430 },
+  { end: 'edge-worker', d: 'M 634 524 L 648 524 L 648 234 L 634 234', label: '', lx: 0, ly: 0 },
+  { end: 'node-gcp', d: 'M 634 544 L 676 544 L 676 152 L 794 152', label: 'NO STORED KEY', lx: 736, ly: 152 },
+  { end: 'node-oci', d: 'M 882 384 L 882 566 L 634 566', label: 'COLLECTS ITS OWN', lx: 800, ly: 566 },
 ];
 
 const CONNECTORS: { from: TopologyNodeId; to: TopologyNodeId; d: string; label: string; lx: number; ly: number; color: string; dur: string }[] = [
@@ -58,7 +67,7 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
     <div
       style={{ width: '100%', height: '100%', minHeight: 380, display: 'flex', flexDirection: 'column', justifyContent: 'center', padding: '10px 10px 8px', background: 'var(--bg2)' }}
     >
-      <svg viewBox="0 -24 1020 492" aria-label="alexkri.net architecture: a static site and two backends behind the Cloudflare edge, and a third at Google beside it" style={{ width: '100%', height: 'auto', maxHeight: 430, display: 'block', userSelect: 'none' }}>
+      <svg viewBox="0 -24 1020 644" aria-label="alexkri.net architecture: a static site and two backends behind the Cloudflare edge, a third at Google beside it, and GitHub below, which releases all of them" style={{ width: '100%', height: 'auto', maxHeight: 560, display: 'block', userSelect: 'none' }}>
         <defs>
           <pattern id="lc-grid" width="22" height="22" patternUnits="userSpaceOnUse">
             <circle cx="1" cy="1" r="0.9" fill="var(--grid-dot)" />
@@ -69,7 +78,7 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
             </marker>
           ))}
         </defs>
-        <rect y="-24" width="1020" height="492" fill="url(#lc-grid)" rx="4" />
+        <rect y="-24" width="1020" height="644" fill="url(#lc-grid)" rx="4" />
 
         <rect x="228" y="18" width="430" height="432" rx="5" fill="none" stroke="var(--line2)" strokeDasharray="4 4" />
         <text x="242" y="40" fill="var(--ink3)" fontSize="10" fontFamily={MONO} letterSpacing="0.8">CLOUDFLARE · EVERY LOCATION</text>
@@ -84,6 +93,26 @@ export default function TopologyDiagram2D({ selectedId, activeTraceNode, telemet
           <text x="706" y="246" fill={ociSelected ? 'var(--accent)' : 'var(--ink)'} fontSize="10" fontWeight="600" fontFamily={MONO} letterSpacing="0.6">OCI FRANKFURT · ALWAYS FREE</text>
           <text x="706" y="266" fill="var(--ink3)" fontSize="10" fontFamily={MONO}>0 INGRESS RULES · OUTBOUND ONLY</text>
         </g>
+
+        <rect x="228" y="474" width="776" height="130" rx="5" fill="none" stroke="var(--line2)" strokeDasharray="4 4" />
+        <text x="242" y="497" fill="var(--ink3)" fontSize="10" fontFamily={MONO} letterSpacing="0.8">HOW CHANGES GET HERE</text>
+        <text x="242" y="516" fill="var(--ink2)" fontSize="10" fontFamily={MONO}>NO VISITOR COMES THIS WAY</text>
+
+        {RELEASES.map((r) => {
+          const hot = [selectedId, hoveredId].some((id) => id === 'github' || id === r.end);
+          const w = r.label.length * 6 + 12;
+          return (
+            <g key={r.end}>
+              <path d={r.d} fill="none" stroke={hot ? 'var(--accent)' : 'var(--ink3)'} strokeOpacity={hot ? 1 : 0.6} strokeWidth="1.2" strokeDasharray="6 4" markerEnd={`url(#arrow-${hot ? 'accent' : 'dim'})`} />
+              {r.label && (
+                <>
+                  <rect x={r.lx - w / 2} y={r.ly - 9} width={w} height={16} rx="2.5" fill="var(--bg2)" stroke={hot ? 'var(--accent)' : 'var(--line)'} strokeWidth="0.75" />
+                  <text x={r.lx} y={r.ly + 2.5} textAnchor="middle" fill={hot ? 'var(--ink)' : 'var(--ink3)'} fontSize="9" fontFamily={MONO}>{r.label}</text>
+                </>
+              )}
+            </g>
+          );
+        })}
 
         {CONNECTORS.map((c) => {
           const hot = [selectedId, hoveredId, activeTraceNode].some((id) => id === c.from || id === c.to);

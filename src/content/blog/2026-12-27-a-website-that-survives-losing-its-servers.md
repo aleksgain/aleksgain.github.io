@@ -33,6 +33,14 @@ They run on different platforms, in different languages, and are released separa
 
 Your browser asks the first two itself, and the map on the front page shows what your browser could reach, not what one server claims about the other.
 
+## The posts are files
+
+The blog has no database. Every post is a Markdown file in a public GitHub repository, and it goes live the way code does: a pull request, checks, a build. Review and history come with it, and every clone is a full backup. The point is not the few dollars a database would cost. It is that nothing between a reader and a post can be down.
+
+There is one small database, in the Worker. It holds the drill results, because those do not exist until the night they happen.
+
+The same repository releases everything else, and GitHub does the work for free because it is public. That is a condition, not a gift, so it is on the diagram, below the clouds and away from the traffic.
+
 ## A server nobody deploys to
 
 CI has no credentials for the machine. It publishes an image, and the server checks for a new one every hour. It leaves the tunnel, starts the new release, and only comes back once the health check passes. If it does not pass, it returns to the previous image and refuses the bad one from then on.
@@ -84,5 +92,7 @@ All three fail in the same direction: I lose a backend, not money. The pages the
 ## What it does not survive
 
 Cloudflare. It carries the site, the Worker and the tunnel. Cloud Run would still answer, but there would be no page left to ask it, and a second home for the site is not worth it here. I have not tested that one. I cannot switch off Cloudflare.
+
+GitHub is the other one, but it takes away writing, not reading. Without it I cannot publish or release anything. Everything already out there keeps running, and so do the drills.
 
 The results are on the [front page](/#drills), next to response times from real visitors and a list of what bots go looking for.

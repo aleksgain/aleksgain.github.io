@@ -9,13 +9,14 @@ export type TopologyNodeId =
   | 'cf-tunnel'
   | 'oci-vcn'
   | 'node-oci'
-  | 'node-gcp';
+  | 'node-gcp'
+  | 'github';
 
 export interface TopologyNodeSpec {
   id: TopologyNodeId;
   label: string;
   shortLabel: string;
-  layer: 'edge' | 'static' | 'tunnel' | 'network' | 'runtime';
+  layer: 'edge' | 'static' | 'tunnel' | 'network' | 'runtime' | 'source';
   subtitle: string;
   description: string;
   /** What visitors notice if this disappears. */
@@ -33,6 +34,8 @@ export interface TopologyEdgeSpec {
   from: TopologyNodeId;
   to: TopologyNodeId;
   color: string;
+  /** How a release travels. Dashed, and nothing moves on it: no visitor goes this way. */
+  release?: true;
 }
 
 export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
@@ -194,6 +197,25 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
       { label: 'Role', value: 'Standby' },
     ],
   },
+  {
+    id: 'github',
+    label: 'GitHub',
+    shortLabel: 'GITHUB',
+    layer: 'source',
+    subtitle: 'Where every change starts',
+    description:
+      'The posts are Markdown files in this repository, so the blog has no database. Merging builds the site and releases the backends: CI deploys the Worker, Google lets CI in without a stored key, and the server collects its own release.',
+    ifLost: 'No visitor notices. The site, the backends and the drills carry on; I cannot publish until it is back.',
+    position: [-0.7, 0.5, 4.3],
+    size: [1.7, 0.7, 1.3],
+    accent: '#948f84',
+    source: { file: 'src/content.config.ts', start: 'const blog = defineCollection(' },
+    specs: [
+      { label: 'Posts', value: 'Markdown files' },
+      { label: 'CI cost', value: '$0, as it is public' },
+      { label: 'Visitors', value: 'None pass here' },
+    ],
+  },
 ];
 
 export const TOPOLOGY_EDGES: TopologyEdgeSpec[] = [
@@ -203,4 +225,9 @@ export const TOPOLOGY_EDGES: TopologyEdgeSpec[] = [
   { id: 'e-cf-worker', from: 'cloudflare-edge', to: 'edge-worker', color: '#3d8fd1' },
   { id: 'e-vis-gcp', from: 'visitor', to: 'node-gcp', color: '#9a86e0' },
   { id: 'e-tun-node', from: 'cf-tunnel', to: 'node-oci', color: '#3dbe7a' },
+  { id: 'r-pages', from: 'github', to: 'pages', color: '#948f84', release: true },
+  { id: 'r-worker', from: 'github', to: 'edge-worker', color: '#948f84', release: true },
+  { id: 'r-gcp', from: 'github', to: 'node-gcp', color: '#948f84', release: true },
+  // The other way round: nobody can push to the server.
+  { id: 'r-node', from: 'node-oci', to: 'github', color: '#948f84', release: true },
 ];
