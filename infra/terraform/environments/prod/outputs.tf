@@ -9,3 +9,8 @@ output "api_url" {
 output "cloudflare_tunnel_id" {
   value = module.cloudflare.tunnel_id
 }
+
+output "worker_costs_secret" {
+  value     = module.costs.worker_secret
+  sensitive = true
+}

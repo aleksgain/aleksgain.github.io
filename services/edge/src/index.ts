@@ -13,6 +13,10 @@ export interface Env {
   GCP_URL?: string;
   DRILLS: string;
   VERSION: string;
+  CF_ACCOUNT?: string;
+  /** Secrets. Without them the costs are unknown, and the site says so. */
+  CF_COSTS_TOKEN?: string;
+  OCI_COSTS?: string;
 }
 
 const HEADERS = {

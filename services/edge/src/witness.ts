@@ -1,6 +1,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { DrillKind, DrillPlan, Evidence, NodeEvent, Observation, ProbeCount } from '../../../src/lib/evidence.ts';
+import type { Costs, ProviderCosts } from '../../../src/lib/costs.ts';
 import { GCP_URL } from '../../../src/lib/gcp.ts';
+import { askCloudflare, askGoogle, askOracle } from './costs.ts';
 import { INTERVAL_MS, LEAD_MS, WATCH_MS, joinDrills, nextPlan, planFor, summarise, type Mark } from './drills.ts';
 import type { Env } from './index.ts';
 import { latencyRows, slotFor } from './stats.ts';
@@ -97,6 +99,7 @@ export class Witness extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(now);
     }
     await Promise.all([this.checkNode(now), this.checkCloudRun(now)]);
+    if (!this.get<Watch>('watch')) await this.askForCosts(now);
   }
 
   private async checkNode(now: number) {
@@ -138,6 +141,20 @@ export class Witness extends DurableObject<Env> {
         .catch(() => null);
     }
     this.setUp('gcp', version !== null, now, version ?? this.get<State>('gcp')?.version ?? null);
+  }
+
+  /** Once an hour. After the check above, because Cloud Run takes one request at a time. */
+  private async askForCosts(now: number) {
+    if (now - (this.get<number>('costsAsked') ?? 0) < HOUR) return;
+    this.put('costsAsked', now);
+    const { CF_ACCOUNT, CF_COSTS_TOKEN, OCI_COSTS } = this.env;
+    const answers: Record<keyof Costs, ProviderCosts | null> = {
+      cloudflare: CF_ACCOUNT && CF_COSTS_TOKEN ? await askCloudflare({ account: CF_ACCOUNT, token: CF_COSTS_TOKEN }, now) : null,
+      oracle: OCI_COSTS ? await askOracle(JSON.parse(OCI_COSTS), now) : null,
+      google: await askGoogle(this.env.GCP_URL ?? GCP_URL, PROBE_AGENT, now),
+    };
+    // No answer keeps the last one, which carries its own date.
+    this.put('costs', { ...this.get<Costs>('costs'), ...Object.fromEntries(Object.entries(answers).filter(([, v]) => v)) });
   }
 
   /** One burst of probes; it schedules the next one until the drill is over. */
@@ -217,6 +234,7 @@ export class Witness extends DurableObject<Env> {
         oci: oci?.latency.oci ?? [],
       },
       probes: [...probes.values()].sort((a, b) => b.count - a.count || a.path.localeCompare(b.path)),
+      costs: { cloudflare: null, oracle: null, google: null, ...this.get<Costs>('costs') },
     };
   }
 }

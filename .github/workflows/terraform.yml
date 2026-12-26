@@ -124,4 +124,14 @@ jobs:
       - *init
       - name: Apply
         run: terraform apply -no-color -auto-approve
+      - name: Give the Worker its key to Oracle's cost reports
+        env:
+          URL: https://api.cloudflare.com/client/v4/accounts/${{ secrets.CLOUDFLARE_ACCOUNT_ID }}/workers/scripts/alexkri-edge/secrets
+        run: |
+          auth() { printf 'header = "Authorization: Bearer %s"\n' "$CLOUDFLARE_API_TOKEN"; }
+          curl -fsS -K <(auth) "$URL" | jq -e '.result | any(.name == "OCI_COSTS")' > /dev/null && exit 0
+          terraform output -raw worker_costs_secret \
+            | jq -Rs '{name: "OCI_COSTS", text: ., type: "secret_text"}' \
+            | curl -fsS -K <(auth) -X PUT -H 'Content-Type: application/json' --data-binary @- "$URL" > /dev/null
+          echo "Stored."
       - *cleanup

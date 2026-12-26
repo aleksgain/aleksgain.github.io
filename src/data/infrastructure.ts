@@ -1,4 +1,4 @@
-// Topology, Terraform graph and free-tier ledger shown on the site.
+// Topology and Terraform graph shown on the site.
 // Live numbers never belong here: they come from src/lib/telemetry.ts.
 
 export type TopologyNodeId =
@@ -203,20 +203,4 @@ export const TOPOLOGY_EDGES: TopologyEdgeSpec[] = [
   { id: 'e-cf-worker', from: 'cloudflare-edge', to: 'edge-worker', color: '#3d8fd1' },
   { id: 'e-vis-gcp', from: 'visitor', to: 'node-gcp', color: '#9a86e0' },
   { id: 'e-tun-node', from: 'cf-tunnel', to: 'node-oci', color: '#3dbe7a' },
-];
-
-export interface FinOpsLineItem {
-  resource: string;
-  spec: string;
-  allowance: string;
-  usedPct: number | null;
-}
-
-export const FINOPS_LEDGER: FinOpsLineItem[] = [
-  { resource: 'OCI AMD Micro compute', spec: '1 VM, 1/8 OCPU / 1 GB', allowance: '2 VMs', usedPct: 50 },
-  { resource: 'OCI boot volumes', spec: '1 × 50 GB', allowance: '200 GB', usedPct: 25 },
-  { resource: 'OCI Object Storage', spec: 'Terraform state', allowance: '20 GB', usedPct: 1 },
-  { resource: 'OCI Vault', spec: '1 secret, software key', allowance: '150 secrets', usedPct: 1 },
-  { resource: 'Google Cloud Run', spec: '1 instance at most, asleep by default', allowance: '2M requests/month', usedPct: 2 },
-  { resource: 'Cloudflare Pages, Workers, DNS and Tunnel', spec: 'Site, 1 Worker, 1 tunnel', allowance: 'Free plan', usedPct: null },
 ];

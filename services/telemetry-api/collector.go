@@ -54,6 +54,7 @@ type collector struct {
 	started      time.Time
 	requests     *slidingCounter
 	stats        *stats
+	costs        *costs // only on Cloud Run
 	dataDir      string // written by the node's scripts, read-only here
 
 	mu        sync.RWMutex

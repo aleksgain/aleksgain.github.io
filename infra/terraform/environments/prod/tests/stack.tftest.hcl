@@ -65,6 +65,16 @@ run "amd_node" {
   }
 
   assert {
+    condition     = one(module.costs.statements) == "Allow group alexkri-cp-costs to read usage-report in tenancy"
+    error_message = "The costs user may read cost reports and nothing else."
+  }
+
+  assert {
+    condition     = strcontains(jsondecode(output.worker_costs_secret).key, "BEGIN PRIVATE KEY")
+    error_message = "The Worker needs a PKCS#8 key."
+  }
+
+  assert {
     condition     = length(module.compute.user_data) < 32000
     error_message = "user_data exceeds the OCI metadata limit."
   }
