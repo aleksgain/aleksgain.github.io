@@ -65,7 +65,7 @@ Three rules keep the drills honest:
 - **Half a measurement is no measurement.** If the server was already struggling, or the Worker missed too much, there is no verdict.
 - **Safety beats data.** The server refuses to break itself unless the Worker is up and watching, and a cancelled drill is published too.
 
-The first nights went like this. Crashing the API cost two seconds, against a limit of 20. A release built to fail cost 50, against a limit of 180: the server noticed, went back to the previous version and refused the bad one.
+The first three nights went like this. Crashing the API cost two seconds, against a limit of 20. A release built to fail cost 50, against a limit of 180: the server noticed, went back to the previous version and refused the bad one. Cutting the tunnel cost 63, against a limit of 120. The Worker was up all three times, or there would be no measurements.
 
 ## What it costs
 
