@@ -51,8 +51,6 @@ To use the Arm shape instead, set `shape` to `VM.Standard.A1.Flex` in `environme
 
 **6. Check.** Allow about ten minutes for first boot, then `curl https://api.alexkri.net/api/trace`. On the AMD shape, allow twenty.
 
-**7. Publish the article:** remove `draft: true`.
-
 ## Day to day
 
 | Task | How |
@@ -86,7 +84,7 @@ The project and service are named in `infra/gcp/project.json`, and the service's
 
 `Release telemetry API` deploys every image. GitHub proves who it is with a short-lived token, so no key is stored anywhere. Google accepts it only from this repository's `main` branch in the `production` environment, and it can only touch this one service.
 
-**Cost.** Google does not stop at the free limits. The service is capped at one instance with 0.08 vCPU, so compute stays about free even under constant load. Requests beyond 2 million a month cost $0.40 per million. The budget alert emails at 50% of one unit of your currency. To stop it all: `gcloud run services delete alexkri-api --region us-east1`.
+**Cost.** Google does not stop at the free limits. The service is capped at one instance with 0.08 vCPU, so compute stays about free even under constant load. Requests beyond 2 million a month cost $0.40 per million. Anybody can send those, so put a spend cap on it: Billing → Budgets & alerts → create a budget with **Spend cap enforcement**, this project, service Cloud Run. An alert alone stops nothing. If you change the cap or a plan, change what the site says about it: `PROVIDERS` in `src/lib/costs.ts`. To stop it all: `gcloud run services delete alexkri-api --region us-east1`.
 
 ## Costs
 
@@ -94,7 +92,7 @@ The Worker asks each provider once an hour what it has charged this month. If on
 
 - **Cloudflare:** the billing and analytics APIs, with `CLOUDFLARE_COSTS_TOKEN`. `Deploy the Worker` passes it on.
 - **Oracle:** the Usage API, as a user that can read cost reports and nothing else (`modules/costs`). The Terraform workflow stores its key in the Worker as `OCI_COSTS`, once. To rotate: `terraform apply -replace=module.costs.tls_private_key.costs`, delete the secret from the Worker, and run the workflow again.
-- **Google:** has no API for this. Its billing export writes to the BigQuery dataset `billing`, and Cloud Run reads that as `alexkri-run`, at `/api/costs`. It needs `roles/bigquery.jobUser` and `roles/monitoring.viewer` on the project and `READER` on the dataset. The export only holds data from the day it was switched on.
+- **Google:** has no API for this. Its billing export writes to the BigQuery dataset `billing`, and Cloud Run reads that as `alexkri-run`, at `/api/costs`. It needs `roles/bigquery.jobUser` and `roles/monitoring.viewer` on the project and `READER` on the dataset. Google can be days late with the first rows, also after the first of a month. If the table is readable but has nothing for this month, the page works the amount out from usage and says so.
 
 Free allowances, list prices and the price of the domain are constants in `src/lib/costs.ts`. `npx wrangler tail alexkri-edge` shows what a provider said when it refused.
 

@@ -332,11 +332,12 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
       const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
       const lineGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(28));
       const lineColor = new THREE.Color(isLight && edge.color === '#d6d2c9' ? '#524e46' : edge.color);
-      const lineMat = new THREE.LineBasicMaterial({
-        color: lineColor,
-        transparent: true,
-        opacity: isLight ? 0.55 : 0.48,
-      });
+      const look = { color: lineColor, transparent: true, opacity: isLight ? 0.55 : 0.48 };
+      if (edge.release) {
+        scene.add(new THREE.Line(lineGeo, new THREE.LineDashedMaterial({ ...look, dashSize: 0.16, gapSize: 0.13 })).computeLineDistances());
+        return;
+      }
+      const lineMat = new THREE.LineBasicMaterial(look);
       scene.add(new THREE.Line(lineGeo, lineMat));
 
       const pktGeo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
@@ -543,7 +544,9 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
             telemetry.gcp.phase === 'offline' && 'Offline: Cloud Run does not answer.',
             telemetry.gcp.phase === 'standby' && cloudRun?.up != null && cloudRun.since && `on standby, ${cloudRun.up ? 'answers' : 'has not answered'} the Worker's checks for ${formatDuration((Date.now() - Date.parse(cloudRun.since)) / 1000)}`,
           ].filter(Boolean)
-        : [];
+        : selectedId === 'github'
+          ? ([['Worker', evidence?.backends.edge], ['Server', server], ['Cloud Run', cloudRun]] as const).map(([name, b]) => b?.version && `${name} runs commit ${b.version.slice(0, 7)}`).filter(Boolean)
+          : [];
 
   const memPct =
     snap?.memoryUsedMb != null && snap.memoryTotalMb ? Math.round((snap.memoryUsedMb / snap.memoryTotalMb) * 100) : null;
@@ -798,7 +801,7 @@ export default function LiveTopologyControlPlane({ snippets }: { snippets: Recor
               {selectedNode.layer.toUpperCase()} MODULE
             </span>
             <span className="mono" style={{ fontSize: 11, color: 'var(--green)', fontWeight: 600 }}>
-              {selectedNode.layer === 'edge' && selectedId === 'visitor' ? '' : 'FREE TIER'}
+              {selectedId === 'visitor' ? '' : selectedId === 'github' ? 'FREE FOR PUBLIC REPOS' : 'FREE TIER'}
             </span>
           </div>
 

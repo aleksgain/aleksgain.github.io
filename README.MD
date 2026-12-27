@@ -1,6 +1,6 @@
 # alexkri.net
 
-Static site at the edge, with live backends on three clouds that do not need each other. One of them breaks itself every night.
+Static site at the edge, with live backends on three clouds. One of them breaks itself every night. Cloudflare is the one that all visitors depend on.
 
 ```
 Browser ─┬─ Cloudflare ─┬─ alexkri.net       → Pages (this repo's dist/)

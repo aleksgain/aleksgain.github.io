@@ -22,7 +22,7 @@ function Bill({ costs }: { costs: Costs }) {
           <li key={p.id}>
             <strong>{p.name}</strong>
             <span className="cr-num">{clouds[i] ? format(clouds[i]) : 'no answer'}</span>
-            <span className="cr-dim">{p.what}</span>
+            <span className="cr-dim">{clouds[i] && costs[p.id]?.estimated ? 'Bill not in yet, so worked out from usage' : p.what}</span>
           </li>
         ))}
         <li>
@@ -32,6 +32,20 @@ function Bill({ costs }: { costs: Costs }) {
         </li>
       </ol>
       {checked && <p className="cr-dim cr-foot">What the providers say they have charged this month. Asked every hour, last at {when(checked)} UTC.</p>}
+    </article>
+  );
+}
+
+function Stops() {
+  return (
+    <article className="cr-card">
+      <h3 className="serif cr-h">What stops the bill</h3>
+      <p className="cr-lead">A budget alert is an email. These stop by themselves, and the pages stay up without any of them.</p>
+      <dl className="cr-stops">
+        {PROVIDERS.map((p) => (
+          <div key={p.id}><dt>{p.name}</dt><dd>{p.stop}</dd></div>
+        ))}
+      </dl>
     </article>
   );
 }
@@ -68,11 +82,11 @@ function WhatIf({ visits, fixed }: { visits: number; fixed: Fixed }) {
   const r = alone ? onlyCloudRun(times, visits) : normal;
   const room = headroom(visits, fixed);
   const story = alone
-    ? r.served < 1
-      ? `One small instance is all it may use, so only ${pct(r.served)} of the requests would get an answer. That cap is the budget.`
-      : 'It would cope, and wake up faster than anyone would notice.'
+    ? r.extra > 0
+      ? 'Cloud Run may only use one small instance, so compute stays under a dollar. Requests have no such limit: $0.40 for every million it answers. The spend cap ends it if that gets out of hand.'
+      : 'Still free. The understudy could cover for a whole month.'
     : normal.overFree
-      ? 'Cloudflare’s free plan ends here and the paid one starts at $5. Oracle and Google charge nothing extra: the server costs the same however busy it is. Whether it keeps up is another question, and I have not tested that.'
+      ? 'Cloudflare’s free plan ends here. It would return errors, not a bill; staying up would take the paid plan, from $5. Oracle and Google charge nothing extra: the server costs the same however busy it is. Whether it keeps up is another question, and I have not tested that.'
       : 'Nobody would send a bill.';
   return (
     <article className="cr-card">
@@ -95,8 +109,7 @@ function WhatIf({ visits, fixed }: { visits: number; fixed: Fixed }) {
       </label>
       <dl className="cr-facts" aria-live="polite">
         <div><dt>Requests a day</dt><dd>{num(r.visits)}</dd></div>
-        <div><dt>Extra per month</dt><dd>{format([{ amount: r.extra, currency: 'USD' }])}</dd></div>
-        <div><dt>Requests answered</dt><dd>{pct(r.served)}</dd></div>
+        <div><dt>Extra per month, at most</dt><dd>{format([{ amount: r.extra, currency: 'USD' }])}</dd></div>
       </dl>
       <p className="cr-outcome">{story}</p>
       <p className="cr-dim cr-foot">An estimate: measured usage at list prices, for a month at that level.</p>
@@ -124,6 +137,7 @@ export default function CostRoom() {
         <Bill costs={costs} />
         {usage.length > 0 && <Allowances usage={usage} />}
       </div>
+      <Stops />
       {visits > 0 && fixed && <WhatIf visits={visits} fixed={fixed} />}
     </div>
   );
