@@ -45,7 +45,7 @@ func TestCosts(t *testing.T) {
 	col := newCollector("gcp", "r", "", t.TempDir())
 	col.costs = c
 	h := publicHandler(col, newLimiter(100, 100))
-	want := `{"spend":[{"amount":0.15,"currency":"CZK"}],"requests":43200,"cpuSeconds":80}`
+	want := `{"spend":[{"amount":0.15,"currency":"CZK"}],"pending":false,"requests":43200,"cpuSeconds":80}`
 	for range 2 {
 		if got := get(h, "/api/costs", nil).Body.String(); got != want {
 			t.Fatalf("got %s, want %s", got, want)
@@ -57,10 +57,10 @@ func TestCosts(t *testing.T) {
 }
 
 func TestNoBillIsNotZero(t *testing.T) {
-	for _, bill := range []string{"", `{"jobComplete":true}`, `{"jobComplete":false}`} {
+	for bill, pending := range map[string]string{"": "false", `{"jobComplete":true}`: "true", `{"jobComplete":false}`: "false"} {
 		c, _ := fakeGoogle(t, bill)
 		body, _ := json.Marshal(c.report(t.Context(), time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)))
-		if string(body) != `{"spend":null,"requests":43200,"cpuSeconds":80}` {
+		if string(body) != `{"spend":null,"pending":`+pending+`,"requests":43200,"cpuSeconds":80}` {
 			t.Errorf("%q: got %s", bill, body)
 		}
 	}

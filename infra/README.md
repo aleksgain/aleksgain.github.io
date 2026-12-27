@@ -92,7 +92,7 @@ The Worker asks each provider once an hour what it has charged this month. If on
 
 - **Cloudflare:** the billing and analytics APIs, with `CLOUDFLARE_COSTS_TOKEN`. `Deploy the Worker` passes it on.
 - **Oracle:** the Usage API, as a user that can read cost reports and nothing else (`modules/costs`). The Terraform workflow stores its key in the Worker as `OCI_COSTS`, once. To rotate: `terraform apply -replace=module.costs.tls_private_key.costs`, delete the secret from the Worker, and run the workflow again.
-- **Google:** has no API for this. Its billing export writes to the BigQuery dataset `billing`, and Cloud Run reads that as `alexkri-run`, at `/api/costs`. It needs `roles/bigquery.jobUser` and `roles/monitoring.viewer` on the project and `READER` on the dataset. The export only holds data from the day it was switched on.
+- **Google:** has no API for this. Its billing export writes to the BigQuery dataset `billing`, and Cloud Run reads that as `alexkri-run`, at `/api/costs`. It needs `roles/bigquery.jobUser` and `roles/monitoring.viewer` on the project and `READER` on the dataset. Google can be days late with the first rows, also after the first of a month. If the table is readable but has nothing for this month, the page works the amount out from usage and says so.
 
 Free allowances, list prices and the price of the domain are constants in `src/lib/costs.ts`. `npx wrangler tail alexkri-edge` shows what a provider said when it refused.
 

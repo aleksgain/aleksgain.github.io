@@ -71,7 +71,7 @@ The first three nights went like this. Crashing the API cost two seconds, agains
 
 For a while the top of this site said $0.00 a month. I had typed that in. On a site about not making numbers up, that was embarrassing, and it was also wrong: the domain name costs $11.86 a year.
 
-So now it asks. Cloudflare and Oracle have billing APIs, and the Worker has read-only access to both. Google has no API that tells you what you have spent. It writes the bill to a database, and Cloud Run looks it up with its own identity. If one of them does not answer, there is no total.
+So now it asks. Cloudflare and Oracle have billing APIs, and the Worker has read-only access to both. Google has no API that tells you what you have spent. It writes the bill to a database, and Cloud Run looks it up with its own identity. That bill can be days late, so until it arrives the page works Google's share out from measured usage, and says so. If one of them does not answer at all, there is no total.
 
 The answer is $0.99 a month, and all of it is the name.
 

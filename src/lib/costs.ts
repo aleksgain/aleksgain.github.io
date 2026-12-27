@@ -14,6 +14,8 @@ export interface ProviderCosts {
   checkedAt: string;
   /** Charged so far this month, one entry per currency. null if it would not say. */
   spend: Money[] | null;
+  /** The bill is late, so `spend` is measured usage at list prices. */
+  estimated?: true;
   usage: Partial<Record<MeterId, number>>;
 }
 
@@ -123,6 +125,16 @@ export function whatIf(times: number, visits: number, fixed: Fixed): WhatIf & { 
   return { visits: v, extra, overFree };
 }
 
+/** What a month of Cloud Run costs in dollars: Google's free tier, then its list prices. */
+export function cloudRunPrice(requests: number, vcpuSeconds: number): number {
+  const gibSeconds = (vcpuSeconds / RUN.vcpu) * RUN.gib;
+  return (
+    Math.max(0, vcpuSeconds - METERS['run-cpu'].free) * 0.000024 +
+    Math.max(0, gibSeconds - 360_000) * 0.0000025 +
+    (Math.max(0, requests - METERS['run-requests'].free) / 1e6) * 0.4
+  );
+}
+
 /**
  * The same traffic with the Worker and the server both gone for a month. The
  * service is capped at one instance, which limits compute but not requests:
@@ -132,10 +144,6 @@ export function onlyCloudRun(times: number, visits: number): WhatIf {
   const v = visits * times;
   const month = v * DAYS;
   const busy = Math.min(month * RUN.secondsPerRequest, DAYS * 86_400);
-  // Google's free tier, then its list prices.
-  const extra =
-    Math.max(0, busy * RUN.vcpu - 180_000) * 0.000024 +
-    Math.max(0, busy * RUN.gib - 360_000) * 0.0000025 +
-    (Math.max(0, month - 2e6) / 1e6) * 0.4;
+  const extra = cloudRunPrice(month, busy * RUN.vcpu);
   return { visits: v, extra };
 }

@@ -50,7 +50,15 @@ test('Cloudflare: one refusal does not hide the rest, and is not zero', async ()
 
 test('Google', async () => {
   answer(() => ({ spend: null, requests: 43200, cpuSeconds: 80 }));
-  assert.deepEqual((await askGoogle('https://x', 'agent', now))?.usage, { 'run-requests': 43200, 'run-cpu': 80 });
+  const unreadable = await askGoogle('https://x', 'agent', now);
+  assert.deepEqual([unreadable?.spend, unreadable?.estimated, unreadable?.usage], [null, undefined, { 'run-requests': 43200, 'run-cpu': 80 }]);
+  answer(() => ({ spend: null, pending: true, requests: 43200, cpuSeconds: 80 }));
+  const late = await askGoogle('https://x', 'agent', now);
+  assert.deepEqual([late?.spend, late?.estimated], [[{ amount: 0, currency: 'USD' }], true]);
+  answer(() => ({ spend: null, pending: true, requests: 4_000_000, cpuSeconds: 80 }));
+  assert.deepEqual((await askGoogle('https://x', 'agent', now))?.spend, [{ amount: 0.8, currency: 'USD' }]);
+  answer(() => ({ spend: null, pending: true, requests: null, cpuSeconds: 80 }));
+  assert.equal((await askGoogle('https://x', 'agent', now))?.spend, null);
   answer(() => ({ spend: null, requests: null, cpuSeconds: null }));
   assert.equal(await askGoogle('https://x', 'agent', now), null);
 });

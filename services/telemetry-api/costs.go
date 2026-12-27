@@ -33,10 +33,13 @@ type money struct {
 }
 
 type costReport struct {
-	Spend      []money  `json:"spend"` // null: no bill to read
+	Spend      []money  `json:"spend"`   // null: no bill to read
+	Pending    bool     `json:"pending"` // the bill can be read, but Google has not written this month yet
 	Requests   *float64 `json:"requests"`
 	CPUSeconds *float64 `json:"cpuSeconds"`
 }
+
+var errPending = errors.New("bigquery: no bill for this month yet")
 
 type costs struct {
 	project, service               string
@@ -95,6 +98,7 @@ func (c *costs) report(ctx context.Context, now time.Time) costReport {
 		fresh.CPUSeconds, errs[2] = c.metric(ctx, token, now, "container/billable_instance_time", "doubleValue")
 	})
 	wg.Wait()
+	fresh.Pending = errors.Is(errs[0], errPending)
 	if fresh.CPUSeconds != nil {
 		*fresh.CPUSeconds *= runVCPU
 	}
@@ -164,8 +168,11 @@ func (c *costs) spend(ctx context.Context, token string) ([]money, error) {
 	if err := c.do(req, &res); err != nil {
 		return nil, err
 	}
-	if !res.JobComplete || len(res.Rows) == 0 {
-		return nil, errors.New("bigquery: no bill for this month yet")
+	if !res.JobComplete {
+		return nil, errors.New("bigquery: too slow")
+	}
+	if len(res.Rows) == 0 {
+		return nil, errPending
 	}
 	var out []money
 	for _, row := range res.Rows {

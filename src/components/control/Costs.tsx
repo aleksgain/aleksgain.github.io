@@ -22,7 +22,7 @@ function Bill({ costs }: { costs: Costs }) {
           <li key={p.id}>
             <strong>{p.name}</strong>
             <span className="cr-num">{clouds[i] ? format(clouds[i]) : 'no answer'}</span>
-            <span className="cr-dim">{p.what}</span>
+            <span className="cr-dim">{clouds[i] && costs[p.id]?.estimated ? 'Bill not in yet, so worked out from usage' : p.what}</span>
           </li>
         ))}
         <li>

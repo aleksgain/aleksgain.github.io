@@ -1,6 +1,6 @@
 // Asks each provider what it has charged this month. Read-only credentials, once
 // an hour. Whatever cannot be read is null, never zero.
-import type { MeterId, Money, ProviderCosts } from '../../../src/lib/costs.ts';
+import { cloudRunPrice, type MeterId, type Money, type ProviderCosts } from '../../../src/lib/costs.ts';
 
 const CF = 'https://api.cloudflare.com/client/v4';
 const TIMEOUT = 15_000;
@@ -135,12 +135,18 @@ export async function askOracle(o: OracleAccess, now: number): Promise<ProviderC
 export async function askGoogle(base: string, agent: string, now: number): Promise<ProviderCosts | null> {
   const body = await attempt(
     fetch(`${base}/api/costs`, { headers: { 'User-Agent': agent }, signal: AbortSignal.timeout(28_000) })
-      .then((res) => json<{ spend: Money[] | null; requests: number | null; cpuSeconds: number | null }>(res, 'Cloud Run costs'))
+      .then((res) => json<{ spend: Money[] | null; pending?: boolean; requests: number | null; cpuSeconds: number | null }>(res, 'Cloud Run costs'))
   );
   if (!body) return null;
   const usage: Partial<Record<MeterId, number>> = {};
   if (typeof body.requests === 'number') usage['run-requests'] = body.requests;
   if (typeof body.cpuSeconds === 'number') usage['run-cpu'] = body.cpuSeconds;
   if (!body.spend && Object.keys(usage).length === 0) return null;
-  return { checkedAt: new Date(now).toISOString(), spend: body.spend && addUp(body.spend), usage };
+  const checkedAt = new Date(now).toISOString();
+  // Google can take days to write the first rows of a month. If the bill is
+  // merely late, usage says what it will be. If it cannot be read, nothing does.
+  if (!body.spend && body.pending && usage['run-requests'] !== undefined && usage['run-cpu'] !== undefined) {
+    return { checkedAt, spend: [{ amount: cloudRunPrice(usage['run-requests'], usage['run-cpu']), currency: 'USD' }], estimated: true, usage };
+  }
+  return { checkedAt, spend: body.spend && addUp(body.spend), usage };
 }
