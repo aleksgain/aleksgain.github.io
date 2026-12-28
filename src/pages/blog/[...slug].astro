@@ -38,6 +38,9 @@ const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short
   description={post.data.summary ?? post.data.title}
   type="article"
   canonicalUrl={`${Astro.url.origin}/blog/${post.id}/`}
+  image={post.data.image}
+  noindex={!isArticle}
+  article={isArticle ? { headline: post.data.title, datePublished: post.data.pubDate.toISOString() } : undefined}
   activeNav="wire"
 >
   <ScrollToTop />

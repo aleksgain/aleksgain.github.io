@@ -55,14 +55,14 @@ export const spendOf = (p: ProviderCosts | null | undefined, now = Date.now()): 
 export const sum = (money: Money[]): Money[] => {
   const by = new Map<string, number>();
   for (const m of money) by.set(m.currency, (by.get(m.currency) ?? 0) + m.amount);
-  return [...by].filter(([, amount]) => Math.abs(amount) > 1e-6) // adding up floats leaves dust
+  return [...by].filter(([, amount]) => Math.abs(amount) > 1e-9) // adding up floats leaves dust
     .map(([currency, amount]) => ({ amount, currency }));
 };
 
 /** "$0.99", or "$0.99 + €0.10": adding currencies up would need an exchange rate nobody charged. */
 export function format(money: Money[]): string {
   const one = ({ amount, currency }: Money): string =>
-    amount > 0 && amount < 0.005 ? `<${one({ amount: 0.01, currency })}` : new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
+    new Intl.NumberFormat('en-US', { style: 'currency', currency, ...(amount > 0 && amount < 0.005 && { maximumSignificantDigits: 1 }) }).format(amount);
   const list = sum(money);
   return list.length ? list.map(one).join(' + ') : one({ amount: 0, currency: 'USD' });
 }

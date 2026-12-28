@@ -1,4 +1,4 @@
-# Alexey Gain
+# Alex Gain
 Platform & Cloud Infrastructure Engineer · Architect-level scope, hands-on IC  
 Prague, Czechia  
 [{{email}}](mailto:{{email}}) | [{{phone}}](tel:{{phoneFormatted}})  

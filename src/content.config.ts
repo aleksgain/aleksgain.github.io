@@ -12,6 +12,8 @@ const blog = defineCollection({
     source: z.string().default('Alex Gain'),
     sourceUrl: z.url().optional(),
     summary: z.string().optional(),
+    /** Link preview, 1200x630 PNG in public/og. */
+    image: z.string().optional(),
     draft: z.boolean().default(false),
     featured: z.boolean().default(false),
     tags: z.array(z.string()).default([]),
