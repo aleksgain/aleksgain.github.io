@@ -29,7 +29,7 @@ Platform Engineering · Kubernetes incl. GPU Workloads · Infrastructure as Code
 - Built self-hosted ML inference infrastructure on EKS with NVIDIA GPU nodes for a mental-health platform's post-session clinical analysis, including autoscaling and GPU slicing
 - Platform owner for up to 20 client estates across fintech, healthcare and cloud-native companies; owned each engagement from onboarding to operational excellence with Terraform and CI/CD
 - Reduced client cloud spend by ~20% on average through rightsizing, burstable and spot compute, and reservations
-- Stood up the cloud platform for one of Africa's largest digital payment providers (under NDA), solving unusual constraints such as government interference and DNS blocking
+- Stood up the cloud platform for a large digital payment provider (under NDA), designing around DNS blocking and other unusual constraints
 - Delivered lift-and-shift migrations and modernisations, including on-prem Kubernetes to EKS; planned and ran Kubernetes upgrade cycles to avoid end-of-life support charges
 - Built infrastructure for a real-time industrial IoT sensor logging and analytics provider
 
