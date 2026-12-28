@@ -6,6 +6,7 @@ type: "article"
 source: "Alex Gain"
 featured: true
 summary: "How alexkri.net ended up on three clouds for the price of its domain name, why the first two designs were wrong, and what still takes it down."
+image: /og/website-that-survives.png
 tags:
   - "OCI"
   - "CloudflareWorkers"
@@ -73,7 +74,7 @@ For a while the top of this site said $0.00 a month. I had typed that in. On a s
 
 So now it asks. Cloudflare and Oracle have billing APIs, and the Worker has read-only access to both. Google has no API that tells you what you have spent. It writes the bill to a database, and Cloud Run looks it up with its own identity. That bill can be days late, so until it arrives the page works Google's share out from measured usage, and says so. If one of them does not answer at all, there is no total.
 
-The answer is $0.99 a month, and all of it is the name.
+The answer is $0.99 a month, and all of it is the name. Almost: Google's first bill was 0.00002 Czech crowns, which is about a millionth of a dollar.
 
 Being free is a constraint, not a strategy, so the more useful question is what happens when it stops being free. On 26 December the site had room for about 300 times its traffic before Cloudflare's free plan was full. The first thing to run out would be database writes, not requests. A thousand times the traffic would cost about $5 more a month.
 

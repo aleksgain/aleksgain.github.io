@@ -22,18 +22,25 @@ interface Props {
   image?: string;
   type?: 'website' | 'profile' | 'article';
   canonicalUrl?: string;
+  /** For pages that are for readers, not for search results. */
+  noindex?: boolean;
+  /** Extra structured data for an article. */
+  article?: { headline: string; datePublished: string };
 }
 
 const {
   title,
-  description = 'Alex Gain — Platform & Cloud Infrastructure Architect. A static site at the edge, a live control plane on Oracle Cloud, nightly failure drills and the DevSecOps Wire.',
-  image = '/favicon.svg',
+  description = "A website that breaks its own server every night and publishes how long it took to recover. Live backends on three clouds, for the price of the domain name.",
+  image,
   type = 'website',
   canonicalUrl = Astro.url.href,
+  noindex,
+  article,
 } = Astro.props;
 
 const personSchema = {
-  name: 'Alexey Gain',
+  name: 'Alex Gain',
+  alternateName: 'Alexey Gain',
   jobTitle: 'Platform & Cloud Infrastructure Engineer',
   url: Astro.url.origin,
   sameAs: [
@@ -70,10 +77,12 @@ const websiteSchema = {
       image={image}
       type={type}
       canonicalUrl={canonicalUrl}
+      noindex={noindex}
     />
 
     <StructuredData type="Person" data={personSchema} />
     <StructuredData type="WebSite" data={websiteSchema} />
+    {article && <StructuredData type="Article" data={{ ...article, description, url: canonicalUrl, image: image && new URL(image, Astro.url.origin).href, author: { '@type': 'Person', name: personSchema.name, url: personSchema.url } }} />}
 
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />

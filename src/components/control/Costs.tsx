@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DOMAIN, METERS, PROVIDERS, fixedUse, format, headroom, monthly, onlyCloudRun, spendOf, whatIf, type Costs, type Fixed, type MeterId } from '../../lib/costs';
+import { DOMAIN, METERS, PROVIDERS, fixedUse, format, headroom, monthly, onlyCloudRun, spendOf, sum, whatIf, type Costs, type Fixed, type MeterId } from '../../lib/costs';
 import { useEvidence } from '../../lib/useEvidence';
 
 const num = (n: number) => Math.round(n).toLocaleString('en-GB');
@@ -9,13 +9,14 @@ const when = (iso: string) => new Date(iso).toLocaleString('en-GB', { day: 'nume
 function Bill({ costs }: { costs: Costs }) {
   const total = monthly(costs);
   const clouds = PROVIDERS.map((p) => spendOf(costs[p.id]));
-  const free = clouds.every((m) => m !== null && format(m) === format([]));
+  const charged = sum(clouds.flatMap((m) => m ?? []));
+  const cents = charged.reduce((n, m) => n + m.amount, 0) >= 0.005;
   const checked = PROVIDERS.flatMap((p) => costs[p.id]?.checkedAt ?? []).sort()[0];
   return (
     <article className="cr-card">
       <h3 className="serif cr-story">{total ? `${format(total)} a month` : 'Not every bill is in'}</h3>
       <p className="cr-lead">
-        {total ? (free ? 'All of it is the domain name.' : 'So far this month, plus the domain name.') : 'I only show a total when all three providers have answered.'}
+        {total ? (cents ? 'So far this month, plus the domain name.' : charged.length ? `All but ${format(charged)} of it is the domain name.` : 'All of it is the domain name.') : 'I only show a total when all three providers have answered.'}
       </p>
       <ol className="cr-rows">
         {PROVIDERS.map((p, i) => (

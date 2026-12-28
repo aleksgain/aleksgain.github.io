@@ -11,6 +11,9 @@ interface Props {
   description?: string;
   type?: 'website' | 'profile' | 'article';
   canonicalUrl?: string;
+  image?: string;
+  noindex?: boolean;
+  article?: { headline: string; datePublished: string };
   activeNav?: 'overview' | 'wire' | 'work' | 'resume';
 }
 
@@ -19,6 +22,9 @@ const {
   description,
   type = 'website',
   canonicalUrl,
+  image,
+  noindex,
+  article,
   activeNav = 'overview',
 } = Astro.props;
 
@@ -41,7 +47,7 @@ const socials = [
 ];
 ---
 
-<Base title={title} description={description} type={type} canonicalUrl={canonicalUrl}>
+<Base title={title} description={description} type={type} canonicalUrl={canonicalUrl} image={image} noindex={noindex} article={article}>
   <div class="ws-root" data-ws-root>
     <!-- Top Swiss Instrument Telemetry Bar -->
     <header class="ws-top no-print">
@@ -106,7 +112,7 @@ const socials = [
           />
           <div class="ws-profile__meta">
             <div class="ws-profile__name display">Alex Gain</div>
-            <div class="ws-profile__role mono">Cloud Architect · IC</div>
+            <div class="ws-profile__role mono">Platform &amp; Cloud Infrastructure Engineer</div>
           </div>
         </div>
 

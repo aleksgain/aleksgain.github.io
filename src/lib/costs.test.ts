@@ -17,7 +17,8 @@ test('the total is only claimed when everybody answered', () => {
 test('money', () => {
   assert.equal(format([]), '$0.00');
   assert.equal(format([{ amount: 1, currency: 'USD' }, { amount: 0.5, currency: 'EUR' }, { amount: 1, currency: 'USD' }]), '$2.00 + €0.50');
-  assert.equal(format([{ amount: 0.001, currency: 'USD' }]), '<$0.01');
+  assert.equal(format([{ amount: 0.001, currency: 'USD' }]), '$0.001');
+  assert.equal(format([{ amount: 0.00002 / 20.8, currency: 'USD' }]), '$0.000001'); // a real bill
   assert.equal(format([{ amount: 0.1 + 0.2 - 0.3, currency: 'USD' }]), '$0.00');
 });
 

@@ -147,7 +147,9 @@ func (c *costs) do(req *http.Request, into any) error {
 
 func (c *costs) spend(ctx context.Context, token string) ([]money, error) {
 	// The export starts a new invoice month at midnight in California.
-	query := fmt.Sprintf("SELECT currency, SUM(cost + IFNULL((SELECT SUM(amount) FROM UNNEST(credits)), 0)) "+
+	// Google bills in the account's currency and states the rate it used, so this
+	// can answer in dollars like everybody else.
+	query := fmt.Sprintf("SELECT 'USD', SUM((cost + IFNULL((SELECT SUM(amount) FROM UNNEST(credits)), 0)) / currency_conversion_rate) "+
 		"FROM `%s.billing.gcp_billing_export_v1_*` "+
 		"WHERE project.id = '%s' AND invoice.month = FORMAT_DATE('%%Y%%m', CURRENT_DATE('America/Los_Angeles')) GROUP BY currency", c.project, c.project)
 	body, _ := json.Marshal(map[string]any{"query": query, "useLegacySql": false, "timeoutMs": 20000, "maximumBytesBilled": "104857600"})
