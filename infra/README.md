@@ -64,15 +64,23 @@ To use the Arm shape instead, set `shape` to `VM.Standard.A1.Flex` in `environme
 
 ## Nightly drills
 
-At 02:20 UTC the VM breaks itself for real. The Worker asks for `/api/trace` once a second from two minutes before until five minutes after, and judges the result. The faults take turns.
+At 02:20 UTC the VM breaks itself for real. The Worker asks for `/api/trace` once a second from two minutes before until five minutes after, and judges the result. The kind is drawn from the date: shuffled, each one once every nine nights.
 
-| Fault | What happens | The VM may be gone for |
+| Fault | What happens | It may be gone for |
 |---|---|---|
 | `connector-kill` | SIGKILL `cloudflared`, stay down 60 s | 120 s |
 | `api-crash` | SIGKILL the API process | 20 s |
 | `bad-release` | The current image restarts with a flag that fails its health check | 180 s, never served, rolled back |
+| `reboot` | The whole VM restarts | 240 s |
+| `disk-full` | The disk is filled to the last byte for 60 s | 5 s |
+| `slow` | The API is frozen for 5 s at a time, for 60 s | 120 s |
+| `registry-gone` | The image registry and the vault are cut off, then the updater runs | 5 s |
+| `worker-gone` | The Worker answers 503 to everybody for 2 minutes. The VM watches it and reports | 150 s, and the VM must not miss 5 s |
+| `rebuild` | The VM is deleted and Terraform orders a new one. Watched for an hour | 30 min |
 
-The VM calls a drill off if the Worker does not answer or is not watching. If the drill script itself dies, systemd runs the updater, which repairs the VM.
+**The rebuild** runs in GitHub Actions: the jobs `tonight` and `rebuild` in `terraform.yml`. Just before 02:20 it asks Oracle whether a machine is free. If not, the drill is called off. The answer is only a snapshot, so the order can still fail. Then `hunt.yml` keeps trying and opens an issue. The drill counts as failed, and the site shows how long it took to get the server back, whoever did it. To go through the motions without touching the VM, start the Terraform workflow by hand with **check the rebuild**.
+
+The VM calls a drill off if the Worker does not answer or is not watching. If the drill script itself dies, systemd runs the updater, which takes back whatever the drill left behind.
 
 To switch drills off, set `DRILLS` to `"off"` in `services/edge/wrangler.jsonc`. The limits are `LIMIT_SECONDS` in `src/lib/evidence.ts`; the Worker and the site both use them.
 

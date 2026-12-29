@@ -17,5 +17,7 @@ test('a night is only told as a success when it was measured as one', () => {
   assert.match(outcome({ ...base, observation: seen }), /gone for 62 s and came back/);
   assert.match(outcome(base), /No verdict/);
   assert.match(outcome({ ...base, verdict: 'failed', reason: 'the server did not roll back', observation: seen }), /did not go to plan/);
+  const late = { ...base, kind: 'rebuild', verdict: 'failed', reason: 'the server had not come back when the Worker stopped watching' } as const;
+  assert.match(outcome({ ...late, observation: { ...seen, restoredAfterSeconds: 11_520 } }), /It took 3 h 12 min to get it back/);
   assert.match(outcome({ ...base, verdict: 'skipped', reason: 'drills are switched off' }), /Called off/);
 });

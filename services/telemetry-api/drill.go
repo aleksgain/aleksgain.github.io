@@ -1,8 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"hash/fnv"
 	"io"
+	"slices"
 	"time"
 )
 
@@ -15,8 +18,24 @@ const (
 	brokenVersion          = "drill-broken"
 )
 
-// The order must match KINDS in services/edge/src/drills.ts.
-var drillKinds = []string{"connector-kill", "api-crash", "bad-release"}
+// Must match KINDS in services/edge/src/drills.ts.
+var drillKinds = []string{"connector-kill", "api-crash", "bad-release", "reboot", "disk-full", "slow", "registry-gone", "worker-gone", "rebuild"}
+
+// kindFor must match kindFor in drills.ts: shuffled by the date, and each round
+// has every kind once.
+func kindFor(day int64) string {
+	n := int64(len(drillKinds))
+	hash := func(kind string) uint32 {
+		f := fnv.New32a()
+		fmt.Fprintf(f, "%d %s", day/n, kind)
+		h := f.Sum32()
+		h = (h ^ h>>16) * 0x85ebca6b
+		h = (h ^ h>>13) * 0xc2b2ae35
+		return h ^ h>>16
+	}
+	order := slices.SortedFunc(slices.Values(drillKinds), func(a, b string) int { return cmp.Compare(hash(a), hash(b)) })
+	return order[day%n]
+}
 
 type drillPlan struct {
 	ID   string    `json:"id"`
@@ -27,7 +46,7 @@ type drillPlan struct {
 func planFor(t time.Time) drillPlan {
 	t = t.UTC()
 	at := time.Date(t.Year(), t.Month(), t.Day(), drillHour, drillMinute, 0, 0, time.UTC)
-	return drillPlan{ID: at.Format(time.DateOnly), Kind: drillKinds[(at.Unix()/86400)%int64(len(drillKinds))], At: at}
+	return drillPlan{ID: at.Format(time.DateOnly), Kind: kindFor(at.Unix() / 86400), At: at}
 }
 
 func nextPlan(now time.Time) drillPlan {
@@ -58,4 +77,7 @@ type event struct {
 	Drill         bool   `json:"drill,omitempty"`
 	DrainSeconds  *int   `json:"drainSeconds,omitempty"`
 	HealthSeconds *int   `json:"healthSeconds,omitempty"`
+
+	Timeline     string `json:"timeline,omitempty"` // worker-gone: what this node saw of the Worker
+	FaultAtProbe *int   `json:"faultAtProbe,omitempty"`
 }

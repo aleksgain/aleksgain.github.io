@@ -10,6 +10,9 @@ source "$(dirname "$0")/lib.sh"
 exec 9>.update.lock
 flock -n 9 || exit 0
 
+# A drill runs this script with its own fault in place.
+if [[ -z "${IN_DRILL:-}" ]]; then undo; fi
+
 broken=${DRILL_BROKEN:-}
 unset DRILL_BROKEN
 
