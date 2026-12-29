@@ -103,7 +103,7 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     layer: 'edge',
     subtitle: 'The backend without a server',
     description:
-      'Answers by itself from the location nearest to you. It checks the server every minute, watches the nightly drill from outside and keeps the results, so they outlive any machine.',
+      'Answers by itself from the location nearest to you. It checks the server every minute, watches the nightly drill from outside and keeps the results, so they outlive any machine. Some nights it is the one that gets switched off.',
     ifLost: 'The server answers instead, with its own numbers. Drill history is unavailable until the Worker is back.',
     position: [-0.7, 0.72, -0.3],
     size: [1.7, 1.0, 1.4],
@@ -164,9 +164,9 @@ export const TOPOLOGY_NODES: TopologyNodeSpec[] = [
     label: 'The server',
     shortLabel: 'SERVER',
     layer: 'runtime',
-    subtitle: 'One small VM · broken every night at 02:20 UTC',
+    subtitle: 'One small VM · broken on purpose at 02:20 UTC',
     description:
-      'Go API, VictoriaMetrics, node-exporter and cloudflared. It updates itself every hour and rolls back a release that fails its health check. Every night it breaks itself for real, but only if the Worker is there to cover.',
+      'Go API, VictoriaMetrics, node-exporter and cloudflared. It updates itself every hour and rolls back a release that fails its health check. Most nights it breaks itself for real, and now and then it is deleted and built again, but only while the Worker is there to cover.',
     ifLost: 'The Worker keeps answering. Terraform builds a new one, and its history is still there.',
     position: [3.0, 1.0, 1.7],
     size: [2.2, 0.95, 1.6],

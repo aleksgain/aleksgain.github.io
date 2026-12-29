@@ -4,6 +4,11 @@ name: Terraform
 # Start it by hand on main to try again, for example when Oracle was out of
 # hosts.
 #
+# It also does the one nightly drill that a server cannot do to itself: delete
+# it and order a new one. When that is due is decided in
+# services/edge/src/drills.ts. GitHub starts scheduled runs late or not at all,
+# so there are several, and the first one waits for the hour.
+#
 # Plans run with the production secrets, so they only run for branches of this
 # repository. GitHub gives forks and Dependabot no secrets.
 on:
@@ -21,7 +26,15 @@ on:
   push:
     branches: [main]
     paths: *paths
+  schedule:
+    - cron: "17 22,23,0,1 * * *"
   workflow_dispatch:
+    inputs:
+      task:
+        description: Apply, or go through the rebuild drill without touching anything
+        type: choice
+        options: [apply, check the rebuild]
+        default: apply
 
 permissions:
   contents: read
@@ -109,7 +122,9 @@ jobs:
 
   apply:
     name: Apply
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || inputs.task == 'apply')
     runs-on: ubuntu-latest
     environment: production
     concurrency:
@@ -134,4 +149,104 @@ jobs:
             | jq -Rs '{name: "OCI_COSTS", text: ., type: "secret_text"}' \
             | curl -fsS -K <(auth) -X PUT -H 'Content-Type: application/json' --data-binary @- "$URL" > /dev/null
           echo "Stored."
+      - *cleanup
+
+  tonight:
+    name: Is the server due for a rebuild?
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions: {}
+    concurrency:
+      group: rebuild-wait # a later run finds it too late, and stops
+      cancel-in-progress: false
+    outputs:
+      id: ${{ steps.plan.outputs.id }}
+      at: ${{ steps.plan.outputs.at }}
+    steps:
+      # Holds no secrets, because it may wait here for hours.
+      - id: plan
+        run: |
+          curl -fsS --retry 5 --retry-all-errors https://edge.alexkri.net/api/evidence > evidence.json
+          jq -r '.nextDrill | "Next: \(.kind), \(.at)"' evidence.json | tee -a "$GITHUB_STEP_SUMMARY"
+          at=$(jq -r 'select(.drillsEnabled) | .nextDrill | select(.kind == "rebuild") | .at | fromdate' evidence.json)
+          if [[ -z "$at" ]]; then exit 0; fi
+          s=$((at - 360 - $(date +%s)))
+          if ((s < 60 || s > 5 * 3600)); then echo "Not now."; exit 0; fi
+          sleep "$s"
+          jq -r '"id=\(.nextDrill.id)"' evidence.json >> "$GITHUB_OUTPUT"
+          echo "at=$at" >> "$GITHUB_OUTPUT"
+
+  rebuild:
+    name: Delete the server and order a new one
+    needs: tonight
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main'
+      && (needs.tonight.outputs.at || inputs.task == 'check the rebuild')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+      actions: write # to start hunt.yml
+    defaults: *defaults
+    env: *env
+    steps:
+      - *checkout
+      - *setup
+      - *key
+      - *init
+      - name: Plan
+        run: |
+          terraform plan -no-color -replace=module.compute.oci_core_instance.node -out=tfplan > plan.txt
+          grep -E '^  # .* (will|must) be |^Plan:' plan.txt | grep -v 'will be read during apply' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Ask Oracle for a free machine, then swap
+        env:
+          ID: ${{ needs.tonight.outputs.id }}
+          AT: ${{ needs.tonight.outputs.at }} # empty: only check
+          OCI_CLI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_CLI_USER: ${{ secrets.OCI_USER_OCID }}
+          OCI_CLI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_CLI_REGION: ${{ vars.OCI_REGION || 'eu-frankfurt-1' }}
+        run: |
+          export OCI_CLI_KEY_FILE=$OCI_private_key_path
+          version=$(sed -n '/"oci_cli_version"/,/}/s/.*default *= *"\(.*\)"/\1/p' ../../modules/compute/variables.tf)
+          pip install --quiet --disable-pip-version-check "oci-cli==$version"
+          node=$(terraform show -json | jq '[.. | objects | select(.address? == "module.compute.oci_core_instance.node")][0].values')
+          until_drill() { local s=$((AT + $1 - $(date +%s))); if ((s > 0)); then sleep "$s"; fi; }
+
+          # Oracle's answer is a snapshot, so ask as late as possible.
+          if [[ -n "$AT" ]]; then until_drill -60; fi
+          status=$(oci compute compute-capacity-report create --compartment-id "$OCI_CLI_TENANCY" \
+            --availability-domain "$(jq -r .availability_domain <<< "$node")" \
+            --shape-availabilities "$(jq -c '[{instanceShape: .shape}]' <<< "$node")" \
+            | jq -r '.data."shape-availabilities"[0]."availability-status"') || status=
+          echo "Oracle on a free machine: ${status:-no answer}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ -z "$AT" ]]; then exit 0; fi
+
+          if [[ "$status" != AVAILABLE ]]; then
+            # The server reads this tag and reports why nothing happened.
+            why="Oracle had no free machine"
+            if [[ -z "$status" ]]; then why="Oracle did not say whether it had a free machine"; fi
+            oci compute instance update --force --instance-id "$(jq -r .id <<< "$node")" \
+              --freeform-tags "$(jq -nc --arg drill "$ID" --arg why "$why" '{$drill, $why}')" > /dev/null
+            exit 0
+          fi
+
+          until_drill -20
+          if ! curl -fsS https://edge.alexkri.net/api/evidence | jq -e --arg id "$ID" '.watching == $id' > /dev/null; then
+            echo "The Worker is not watching, so the server stays." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          until_drill 0
+          terraform apply -no-color tfplan
+      # The old server may be gone by now. hunt.yml keeps ordering a new one, and
+      # opens an issue when it succeeds or when only a person can help.
+      - name: Keep trying
+        if: failure() && needs.tonight.outputs.at
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow enable hunt.yml
+          gh workflow run hunt.yml --ref main
       - *cleanup

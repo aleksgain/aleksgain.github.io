@@ -14,10 +14,11 @@ import (
 
 func TestPlanMatchesTheWorker(t *testing.T) {
 	// The same dates are checked in services/edge/test/edge.test.ts.
-	for date, kind := range map[string]string{"2026-12-25": "api-crash", "2026-12-26": "bad-release", "2026-12-27": "connector-kill"} {
-		day, _ := time.Parse(time.DateOnly, date)
-		if p := planFor(day.Add(23 * time.Hour)); p.ID != date || p.Kind != kind || p.At != day.Add(2*time.Hour+20*time.Minute) {
-			t.Errorf("%s: got %+v, want %s", date, p, kind)
+	start := time.Date(2027, 1, 8, 23, 59, 59, 0, time.UTC)
+	for i, kind := range strings.Fields("disk-full rebuild api-crash slow registry-gone bad-release connector-kill worker-gone reboot") {
+		now := start.AddDate(0, 0, i)
+		if p := planFor(now); p.ID != now.Format(time.DateOnly) || p.Kind != kind || p.At != now.Truncate(24*time.Hour).Add(2*time.Hour+20*time.Minute) {
+			t.Errorf("got %+v, want %s", p, kind)
 		}
 	}
 	if p := nextPlan(time.Date(2026, 12, 25, 2, 20, 0, 0, time.UTC)); p.ID != "2026-12-26" {

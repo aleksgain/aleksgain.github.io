@@ -8,10 +8,17 @@ const at = (s: string) => Date.parse(s);
 
 test('the plan matches the one the node computes', () => {
   // The same dates are checked in services/telemetry-api/drill_test.go.
-  assert.deepEqual(planFor(at('2026-12-25T00:00:00Z')), { id: '2026-12-25', kind: 'api-crash', at: '2026-12-25T02:20:00Z' });
-  assert.equal(planFor(at('2026-12-26T23:59:59Z')).kind, 'bad-release');
-  assert.equal(planFor(at('2026-12-27T12:00:00Z')).kind, 'connector-kill');
+  assert.deepEqual(planFor(at('2026-12-25T00:00:00Z')), { id: '2026-12-25', kind: 'registry-gone', at: '2026-12-25T02:20:00Z' });
+  const kinds = Array.from({ length: 9 }, (_, i) => planFor(at('2027-01-08T23:59:59Z') + i * 86_400_000).kind);
+  assert.equal(kinds.join(' '), 'disk-full rebuild api-crash slow registry-gone bad-release connector-kill worker-gone reboot');
   assert.equal(nextPlan(at('2026-12-25T02:20:00Z')).id, '2026-12-26');
+});
+
+test('each round has every drill once, in another order', () => {
+  const round = (n: number) => Array.from({ length: 9 }, (_, i) => planFor((n * 9 + i) * 86_400_000).kind);
+  const orders = Array.from({ length: 50 }, (_, i) => round(2300 + i));
+  assert.ok(orders.every((o) => new Set(o).size === 9));
+  assert.ok(new Set(orders.map(String)).size > 45);
 });
 
 function verdict(kind: DrillKind, timeline: string, events: Partial<NodeEvent>[] = [{}], fault = 4) {
@@ -35,6 +42,27 @@ test('verdicts', () => {
   assert.match(verdict('api-crash', 'oooo????oo'), /^inconclusive: the Worker missed/);
   assert.match(verdict('api-crash', 'ooooxxoo', []), /^inconclusive: the server did not report/);
   assert.match(verdict('api-crash', 'oooooooo', [{ outcome: 'skipped', reason: 'off' }]), /^skipped: off/);
+});
+
+test('a quiet fault must stay quiet, and a loud one must show', () => {
+  assert.equal(verdict('disk-full', 'oooooooooo'), 'passed: ');
+  assert.match(verdict('disk-full', 'ooooxxxxxxoo'), /^failed: the server was gone for 6 s/);
+  assert.match(verdict('reboot', 'oooooooooo'), /^inconclusive: the fault never showed/);
+});
+
+test('when the Worker is switched off, the server judges it, and has to hold out', () => {
+  const timeline = 'oooo' + 'x'.repeat(120) + 'oo';
+  assert.equal(verdict('worker-gone', 'o'.repeat(12), [{ timeline, faultAtProbe: 4 }]), 'passed: ');
+  assert.match(verdict('worker-gone', 'ooooxxxxxxoo', [{ timeline, faultAtProbe: 4 }]), /^failed: the server did not hold out/);
+  assert.match(verdict('worker-gone', 'o'.repeat(12), [{ timeline: 'ooooxxxx', faultAtProbe: 4 }]), /^failed: the Worker had not come back/);
+  assert.match(verdict('worker-gone', 'o'.repeat(12), [{ timeline: '<b>', faultAtProbe: 4 }]), /^inconclusive: the server did not say/);
+});
+
+test('nobody reports a rebuild, so what was seen decides', () => {
+  assert.equal(verdict('rebuild', 'ooooxxxxoo', []), 'passed: ');
+  assert.match(verdict('rebuild', 'ooooxxxxxx', []), /^failed: the server had not come back/);
+  assert.match(verdict('rebuild', 'oooooooooo', [{ outcome: 'skipped', reason: 'Oracle had no free machine' }]), /^skipped: Oracle had no/);
+  assert.equal(summarise([...'oxxxo'].map((mark) => ({ mark }) as Mark), 1, 10_000).longestGapSeconds, 30);
 });
 
 test('a hole does not hide a gap', () => {

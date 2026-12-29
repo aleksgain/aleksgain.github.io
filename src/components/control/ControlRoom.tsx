@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import knownProbes from '../../../services/telemetry-api/probes.json';
 import type { PathStats, ZoneStats } from '../../lib/cloudflare';
-import { FAULT, LIMIT_SECONDS, outcome, runs, type Backend, type Drill, type Evidence, type Observation, type ProbeCount, type Verdict } from '../../lib/evidence';
+import { FAULT, LIMIT_SECONDS, goneFor, outcome, runs, span, target, type Backend, type Drill, type Evidence, type Observation, type ProbeCount, type Verdict } from '../../lib/evidence';
 import { useEvidence } from '../../lib/useEvidence';
 import { useTelemetry } from '../../lib/useTelemetry';
 
@@ -23,14 +23,15 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { weekday
 const ms = (v: number | null) => (v === null ? '—' : `${v < 10 ? v.toFixed(1) : Math.round(v)} ms`);
 
 /** Two lanes, so the outage is readable by position as well as by colour. */
-function Strip({ o }: { o: Observation }) {
+function Strip({ o, of }: { o: Observation; of: { name: string; color: string } }) {
   const lanes = [
-    { marks: 'o', label: 'Server', color: 'var(--oci)' },
+    { marks: 'o', label: of.name, color: of.color },
     { marks: 'x!', label: 'Gone', color: 'var(--red)' },
   ];
   const n = o.timeline.length;
   const all = runs(o.timeline);
   const secondsAt = (probe: number) => Math.round(((probe - o.faultAtProbe) * o.intervalMs) / 1000);
+  const at = (probe: number) => `${secondsAt(probe) < 0 ? '−' : '+'}${span(Math.abs(secondsAt(probe)))}`;
   const ticks = [0, o.faultAtProbe, Math.round((o.faultAtProbe + n) / 2), n - 1];
   return (
     <div className="cr-strip">
@@ -41,7 +42,7 @@ function Strip({ o }: { o: Observation }) {
             <rect width={n} height="10" fill="var(--bg2)" />
             {all.filter((r) => lane.marks.includes(r.mark)).map((r) => (
               <rect key={r.start} x={r.start} width={r.length} height="10" fill={lane.color}>
-                <title>{`${secondsAt(r.start)} s: ${r.length} request${r.length > 1 ? 's' : ''}${r.mark === '!' ? ' served by the broken release' : ''}`}</title>
+                <title>{`${at(r.start)}: ${r.length} request${r.length > 1 ? 's' : ''}${r.mark === '!' ? ' served by the broken release' : ''}`}</title>
               </rect>
             ))}
             <line x1={o.faultAtProbe} x2={o.faultAtProbe} y1="0" y2="10" stroke="var(--ink)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
@@ -49,42 +50,42 @@ function Strip({ o }: { o: Observation }) {
         </div>
       ))}
       <div className="mono cr-ticks" aria-hidden="true">
-        {ticks.map((t, i) => (
-          <span key={i} style={{ left: `${(t / Math.max(1, n)) * 100}%` }}>{i === 1 ? 'BROKEN' : `${secondsAt(t) > 0 ? '+' : ''}${secondsAt(t)} s`}</span>
+        {ticks.map((t, i) => (i !== 0 || o.faultAtProbe / n > 0.1) && (
+          <span key={i} style={{ left: `${(t / Math.max(1, n)) * 100}%` }}>{i === 1 ? 'BROKEN' : at(t)}</span>
         ))}
       </div>
     </div>
   );
 }
 
-/** One bar per night. Height is how long the server was gone; picking a bar opens that night. */
+/** One bar per night. Height is how long something was gone, as a square root, so that a rebuild does not flatten the rest; picking a bar opens that night. */
 function Nights({ drills, shown, onPick }: { drills: Drill[]; shown: string; onPick: (id: string) => void }) {
   const nights = [...drills].reverse();
-  const max = Math.max(5, ...nights.map((d) => d.observation?.longestGapSeconds ?? 0));
+  const max = Math.max(5, ...nights.map((d) => d.observation ? goneFor(d.observation) : 0));
   return (
     <div className="cr-nights">
       <div className="cr-nights__bars" role="group" aria-label="Nights, oldest first">
         {nights.map((d) => {
-          const gap = d.observation?.longestGapSeconds ?? null;
+          const gap = d.observation ? goneFor(d.observation) : null;
           const m = MARK[d.verdict];
           return (
             <button
               key={d.id}
               type="button"
               aria-pressed={d.id === shown}
-              aria-label={`${day(d.id)}, ${FAULT[d.kind].label}: ${m.label}${gap === null ? '' : `, gone for ${gap} s`}`}
-              title={`${day(d.id)} · ${FAULT[d.kind].label} · ${gap === null ? m.label : `${gap} s`}`}
+              aria-label={`${day(d.id)}, ${FAULT[d.kind].label}: ${m.label}${gap === null ? '' : `, gone for ${span(gap)}`}`}
+              title={`${day(d.id)} · ${FAULT[d.kind].label} · ${gap === null ? m.label : span(gap)}`}
               onClick={() => onPick(d.id)}
             >
               <span className="cr-nights__track">
-                <i style={{ height: gap === null ? 0 : `max(2px, ${(gap / max) * 100}%)`, background: m.color }} />
+                <i style={{ height: gap === null ? 0 : `max(2px, ${Math.sqrt(gap / max) * 100}%)`, background: m.color }} />
               </span>
               <span aria-hidden="true" style={{ color: m.color }}>{m.icon}</span>
             </button>
           );
         })}
       </div>
-      <p className="cr-dim">How long the server was gone each night, up to {max} s. Pick a night to replay it.</p>
+      <p className="cr-dim">How long it was gone each night, up to {span(max)}. The scale is squeezed, so short nights stay visible. Pick one to replay it.</p>
     </div>
   );
 }
@@ -101,6 +102,7 @@ function Countdown({ next }: { next: Evidence['nextDrill'] }) {
     <div className="cr-next">
       <div className="mono cr-next__time" role="timer">{pad(Math.floor(left / 3600))}:{pad(Math.floor(left / 60) % 60)}:{pad(left % 60)}</div>
       <div className="cr-dim">until I {FAULT[next.kind].next}</div>
+      <div className="cr-dim">One of {Object.keys(FAULT).length} ways to break it, picked at random</div>
     </div>
   );
 }
@@ -109,6 +111,7 @@ function Drills({ e }: { e: Evidence }) {
   const [picked, setPicked] = useState<string | null>(null);
   const d = e.drills.find((x) => x.id === picked) ?? e.drills.find((x) => x.observation) ?? e.drills[0];
   const o = d?.observation ?? null;
+  const of = BACKENDS.find((b) => d && b.id === target(d.kind)) ?? BACKENDS[1];
   // A server that never reported a version has never existed.
   const noServer = e.source === 'edge' && !e.backends.oci?.version;
   return (
@@ -132,10 +135,10 @@ function Drills({ e }: { e: Evidence }) {
       </div>
       {d && o && (
         <>
-          <Strip o={o} />
+          <Strip o={o} of={of} />
           <dl className="cr-facts">
-            <div><dt>Server gone for</dt><dd>{o.longestGapSeconds} s</dd></div>
-            <div><dt>Predicted at most</dt><dd>{LIMIT_SECONDS[d.kind]} s</dd></div>
+            <div><dt>{of.name} gone for</dt><dd>{span(goneFor(o))}</dd></div>
+            <div><dt>Predicted at most</dt><dd>{span(LIMIT_SECONDS[d.kind])}</dd></div>
             <div><dt>Checks from outside</dt><dd>{o.probes}</dd></div>
             <div><dt>Verdict</dt><dd><span aria-hidden="true" style={{ color: MARK[d.verdict].color }}>{MARK[d.verdict].icon}</span> {MARK[d.verdict].label}</dd></div>
           </dl>

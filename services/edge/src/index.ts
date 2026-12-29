@@ -1,8 +1,9 @@
 // The Cloudflare half of alexkri.net's live API. It answers by itself when the
 // OCI node is gone, and shares nothing with it but the visitor's browser.
 import type { Evidence } from '../../../src/lib/evidence.ts';
+import { ABSENT_MS, planFor } from './drills.ts';
 import { classify } from './stats.ts';
-import { Witness, type Hit } from './witness.ts';
+import { PROBE_AGENT, Witness, type Hit } from './witness.ts';
 
 export { Witness };
 
@@ -28,16 +29,27 @@ const HEADERS = {
 };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: HEADERS });
 
+export const turnAway = () => json({ error: 'switched off for a drill' }, 503);
+
 const witness = (env: Env) => env.WITNESS.get(env.WITNESS.idFromName('witness'), { locationHint: 'weur' });
+
+/** Asks the clock first, so that this costs nothing on any other day. */
+async function absent(env: Env): Promise<boolean> {
+  const { kind, at } = planFor(Date.now());
+  const since = Date.now() - Date.parse(at);
+  return kind === 'worker-gone' && since >= 0 && since < ABSENT_MS && witness(env).absent().then(Boolean, () => false);
+}
 
 let cached: { at: number; body: Evidence } | null = null;
 
 export default {
   async fetch(request, env, ctx) {
+    if (await absent(env)) return turnAway();
     const url = new URL(request.url);
     const colo = /^[A-Z]{3}$/.test(String(request.cf?.colo)) ? String(request.cf?.colo) : null;
     // Counting must never cost a visitor their answer.
-    const count = (hit: Partial<Hit>) => ctx.waitUntil(witness(env).hit({ colo, ms: null, probe: null, ...hit }).then(() => {}, () => {}));
+    const drill = request.headers.get('User-Agent') === PROBE_AGENT; // the node, watching this Worker
+    const count = (hit: Partial<Hit>) => drill || ctx.waitUntil(witness(env).hit({ colo, ms: null, probe: null, ...hit }).then(() => {}, () => {}));
 
     if (request.method !== 'GET') {
       count({});

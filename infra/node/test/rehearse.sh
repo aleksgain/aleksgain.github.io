@@ -16,6 +16,8 @@ cleanup() {
   (cd "$work/node" 2>/dev/null && docker compose down -v) >/dev/null 2>&1 || true
   docker rm -f alexkri-edge alexkri-registry alexkri-cloudrun >/dev/null 2>&1 || true
   docker network rm alexkri-edge >/dev/null 2>&1 || true
+  while iptables -D OUTPUT -p tcp --dport 5000 -m comment --comment alexkri-drill -j REJECT 2>/dev/null; do :; done
+  umount "$work/node" 2>/dev/null || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -31,14 +33,23 @@ docker run -d --name alexkri-edge --network alexkri-edge -p 127.0.0.1:8081:80 al
 # The same image as on the VM, started the way release-api.yml does.
 docker run -d --name alexkri-cloudrun -p 127.0.0.1:8082:8080 --memory 128m --cpus 0.08 -e K_SERVICE=alexkri-api -e NODE_NAME=gcp -e REGION=us-east1 "$release" >/dev/null
 
+# Its own small disk, so that a drill can fill it.
 mkdir "$work/node"
+mount -t tmpfs -o size=16m tmpfs "$work/node"
 cp "$here"/../{compose.yaml,scrape.yml,lib.sh,update.sh,drill.sh} "$here/compose.test.yaml" "$work/node/"
 cat > "$work/node/node.env" <<ENV
 OCI_REGION=rehearsal
 API_RELEASE=$release
 EDGE_URL=$worker
-DRILL_OUTAGE_SECONDS=15
+DRILL_OUTAGE_SECONDS=12
+DRILL_REBOOT=$work/reboot
 ENV
+# Everything dies, and the timer that runs at boot starts it again.
+cat > "$work/reboot" <<SH
+#!/usr/bin/env bash
+docker compose kill && sleep 8 && ./update.sh
+SH
+chmod +x "$work/reboot"
 echo TUNNEL_TOKEN=unused > "$work/node/tunnel.env"
 "$work/node/update.sh" > "$work/log" 2>&1 || { cat "$work/log"; exit 1; }
 
@@ -68,38 +79,64 @@ check() { # check WHAT JQ-FILTER [ARGS]
   failed=1
 }
 
-drill() { # drill ID KIND EXPECTED-VERDICT
-  local at=$(($(date +%s) + 52))
+order() { # order ID KIND: tell the Worker what is due in 32 s
+  at=$(($(date +%s) + 32))
   curl -fsS "$worker/tick?id=$1&kind=$2&at=$(date -u -d "@$at" +%FT%TZ)" >/dev/null
-  DRILL_PLAN="$1 $2 $at" "$work/node/drill.sh" >> "$work/log" 2>&1 || echo "  the drill script failed"
-  while (($(date +%s) < at + 64)); do sleep 1; done
+}
+over() { while (($(date +%s) < at + 54)); do sleep 1; done; }
+
+planned=()
+drill() { # drill ID KIND
+  order "$1" "$2"
+  planned+=("$1 $2")
+  DRILL_PLAN="$1 $2 $at" "$work/node/drill.sh" >> "$work/log" 2>&1 || echo "  $2: the drill script failed"
+  over
+  curl -fsS "$worker/tick" >/dev/null # collect
+  echo "ran  $2"
+}
+
+verdict() { # verdict ID KIND EXPECTED
   # shellcheck disable=SC2016
-  check "$2: $3" 'any(.drills[]; .id == $id and .verdict == $want)' --arg id "$1" --arg want "$3"
+  check "$2: $3" 'any(.drills[]; .id == $id and .kind == $kind and .verdict == $want)' --arg id "$1" --arg kind "$2" --arg want "$3"
   # shellcheck disable=SC2016
   curl -fsS "$worker/tick" | jq -r --arg id "$1" '.drills[] | select(.id == $id) | "     \(.reason // "ok"), gone for \(.observation.longestGapSeconds // "-") s\n     \(.observation.timeline // "")"'
 }
 
-today=$(date -u +%F)
 check "the Worker sees the node" '.backends.oci.up and .backends.oci.version == "rehearsal"'
 check "the Worker sees Cloud Run" '.backends.gcp.up and .backends.gcp.version == "rehearsal"'
-drill 2000-01-01 connector-kill passed
-drill 2000-01-02 api-crash passed
-drill "$today" bad-release passed
+n=0
+for kind in connector-kill api-crash reboot disk-full slow registry-gone worker-gone; do
+  n=$((n + 1))
+  drill "2000-01-0$n" "$kind"
+done
+drill "$(date -u +%F)" bad-release # its rollback is matched by date
+for p in "${planned[@]}"; do verdict "${p% *}" "${p#* }" passed; done
+
+# What a drill puts in place must not outlive it.
+if [[ -e "$work/node/.ballast" ]] || [[ "$(iptables -S OUTPUT)" == *alexkri-drill* ]]; then
+  echo "FAIL a drill left something behind"
+  failed=1
+fi
 
 docker stop alexkri-cloudrun >/dev/null
 check "the Worker notices that Cloud Run is gone" '.backends.gcp.up == false and .backends.oci.up'
 
 echo "a drill nobody is watching"
-DRILL_PLAN="2000-01-04 api-crash $(($(date +%s) + 12))" "$work/node/drill.sh" >> "$work/log" 2>&1
-check "it is called off" 'any(.drills[]; .id == "2000-01-04" and .verdict == "skipped" and .reason == "the Worker was not watching")'
+DRILL_PLAN="2000-01-20 api-crash $(($(date +%s) + 27))" "$work/node/drill.sh" >> "$work/log" 2>&1
+check "it is called off" 'any(.drills[]; .id == "2000-01-20" and .verdict == "skipped" and .reason == "the Worker was not watching")'
 
-echo "losing the node for good"
+echo "a rebuild that finds no new machine"
+order 2000-01-21 rebuild
+while (($(date +%s) < at)); do sleep 1; done
 (cd "$work/node" && docker compose down -v) >/dev/null 2>&1
-check "the Worker says so" '.backends.oci.up == false'
-check "the Worker still answers, history included" '.source == "edge" and (.drills | length) == 4'
+over
+verdict 2000-01-21 rebuild failed
+check "the Worker says the node is gone" '.backends.oci.up == false'
+check "the Worker still answers, history included" '.source == "edge" and (.drills | length) == 10'
 rm -rf "$work/node"/{data,image.current}
 "$work/node/update.sh" >> "$work/log" 2>&1
-check "a node rebuilt from nothing is back" '.backends.oci.up and (.drills | length) == 4'
+check "a node built from nothing is back" '.backends.oci.up and (.drills | length) == 10'
+check "and the drill says how long that took" 'any(.drills[]; .id == "2000-01-21" and .observation.restoredAfterSeconds > 50)'
 
 if ((failed)); then exit 1; fi
 echo "all drills behaved as predicted"

@@ -3,14 +3,14 @@ import type { DrillKind, DrillPlan, Evidence, NodeEvent, Observation, ProbeCount
 import type { Costs, ProviderCosts } from '../../../src/lib/costs.ts';
 import { GCP_URL } from '../../../src/lib/gcp.ts';
 import { askCloudflare, askGoogle, askOracle } from './costs.ts';
-import { INTERVAL_MS, LEAD_MS, WATCH_MS, joinDrills, nextPlan, planFor, summarise, type Mark } from './drills.ts';
+import { ABSENT_MS, LEAD_MS, intervalMs, joinDrills, nextPlan, planFor, summarise, watchMs, type Mark } from './drills.ts';
 import type { Env } from './index.ts';
 import { latencyRows, slotFor } from './stats.ts';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
-const PROBE_AGENT = 'alexkri-drill'; // the node leaves these out of its traffic figures
-const BURST = 40; // the free plan allows 50 requests per invocation
+export const PROBE_AGENT = 'alexkri-drill'; // both backends leave these out of their traffic figures
+const BURST_MS = 40_000; // the free plan allows 50 requests per invocation
 
 export interface Hit {
   colo: string | null;
@@ -84,7 +84,7 @@ export class Witness extends DurableObject<Env> {
   }
 
   /** Runs every minute from the Worker's cron trigger. */
-  async tick(override?: DrillPlan, watchMs = WATCH_MS) {
+  async tick(override?: DrillPlan, watch?: number) {
     const now = Date.now();
     this.flush();
     const day = Math.floor(now / DAY);
@@ -94,12 +94,18 @@ export class Witness extends DurableObject<Env> {
     const at = Date.parse(plan.at);
     // The cron tick before the fault leaves at least LEAD_MS of normal service on record.
     const up = this.get<State>('state')?.up === true;
-    if (this.env.DRILLS === 'on' && up && now >= at - 2 * 60_000 && now < at - LEAD_MS && this.get<Watch>('watch')?.id !== plan.id) {
-      this.put('watch', { id: plan.id, kind: plan.kind, at, start: now, end: at + watchMs, marks: [] } satisfies Watch);
+    if (this.env.DRILLS === 'on' && up && now >= at - 2 * 60_000 && now < at - (override ? 0 : LEAD_MS) && this.get<Watch>('watch')?.id !== plan.id) {
+      this.put('watch', { id: plan.id, kind: plan.kind, at, start: now, end: at + (watch ?? watchMs(plan.kind)), marks: [] } satisfies Watch);
       await this.ctx.storage.setAlarm(now);
     }
     await Promise.all([this.checkNode(now), this.checkCloudRun(now)]);
     if (!this.get<Watch>('watch')) await this.askForCosts(now);
+  }
+
+  /** During a `worker-gone` drill. Visitors get nothing, only this clock keeps running. */
+  absent(): boolean {
+    const w = this.get<Watch>('watch');
+    return w?.kind === 'worker-gone' && Date.now() >= w.at && Date.now() < Math.min(w.at + ABSENT_MS, w.end - (w.end - w.at) / 2);
   }
 
   private async checkNode(now: number) {
@@ -118,12 +124,21 @@ export class Witness extends DurableObject<Env> {
     }
     this.put('misses', 0);
     this.setUp('state', true, now);
+    this.noteReturn(now);
     const { events = [], ...rest } = report;
     this.put('oci', rest);
     for (const e of events) {
       this.sql.exec('INSERT INTO events VALUES (?, ?, ?) ON CONFLICT DO NOTHING', `${e.type} ${e.at}`, e.at, JSON.stringify(e));
     }
     this.sql.exec('DELETE FROM events WHERE k NOT IN (SELECT k FROM events ORDER BY at DESC LIMIT 200)');
+  }
+
+  /** A drill that went wrong stays open until the node is back, however that came about. */
+  private noteReturn(now: number) {
+    const lost = this.get<{ id: string; at: number }>('lost');
+    if (!lost) return;
+    this.sql.exec("UPDATE observations SET body = json_set(body, '$.restoredAfterSeconds', ?) WHERE id = ?", Math.round((now - lost.at) / 1000), lost.id);
+    this.sql.exec("DELETE FROM kv WHERE k = 'lost'");
   }
 
   private setUp(key: string, up: boolean, now: number, version: string | null = null) {
@@ -161,11 +176,12 @@ export class Witness extends DurableObject<Env> {
   async alarm() {
     const w = this.get<Watch>('watch');
     if (!w) return;
-    const total = Math.round((w.end - w.start) / INTERVAL_MS);
+    const interval = intervalMs(w.kind);
+    const total = Math.round((w.end - w.start) / interval);
     // A late alarm leaves holes, and they are recorded as holes.
-    while (w.marks.length < Math.min(total, Math.floor((Date.now() - w.start) / INTERVAL_MS))) w.marks.push({ mark: '?' });
-    for (let i = 0; i < BURST && w.marks.length < total; i++) {
-      const wait = w.start + w.marks.length * INTERVAL_MS - Date.now();
+    while (w.marks.length < Math.min(total, Math.floor((Date.now() - w.start) / interval))) w.marks.push({ mark: '?' });
+    for (let i = 0; i < BURST_MS / interval && w.marks.length < total; i++) {
+      const wait = w.start + w.marks.length * interval - Date.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       w.marks.push(await this.probe());
     }
@@ -174,16 +190,17 @@ export class Witness extends DurableObject<Env> {
       await this.ctx.storage.setAlarm(Date.now());
       return;
     }
-    const seen = summarise(w.marks, Math.round((w.at - w.start) / INTERVAL_MS));
+    const seen = summarise(w.marks, Math.round((w.at - w.start) / interval), interval);
     this.sql.exec('INSERT INTO observations VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body', w.id, w.kind, JSON.stringify(seen));
     this.sql.exec('DELETE FROM observations WHERE id NOT IN (SELECT id FROM observations ORDER BY id DESC LIMIT 60)');
     this.sql.exec("DELETE FROM kv WHERE k = 'watch'");
+    if (seen.timeline.endsWith('x')) this.put('lost', { id: w.id, at: w.at });
   }
 
   private async probe(): Promise<Mark> {
     const t0 = Date.now();
     try {
-      const res = await fetch(`${this.env.OCI_URL}/api/trace?${t0}`, { headers: { 'User-Agent': PROBE_AGENT }, signal: AbortSignal.timeout(INTERVAL_MS * 0.9) });
+      const res = await fetch(`${this.env.OCI_URL}/api/trace?${t0}`, { headers: { 'User-Agent': PROBE_AGENT }, signal: AbortSignal.timeout(900) });
       const body = await res.json<{ node?: string; version?: string }>();
       if (!res.ok || body.node !== 'oci') return { mark: 'x' };
       return { mark: body.version === 'drill-broken' ? '!' : 'o', ms: Date.now() - t0 };
