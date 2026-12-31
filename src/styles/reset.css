@@ -1,0 +1,32 @@
+/* Browser defaults, off. Everything else on the site builds on this. */
+*, ::before, ::after { box-sizing: border-box; border: 0 solid; }
+
+html {
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  tab-size: 4;
+  scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
+h1, h2, h3, h4, h5, h6, p, pre, blockquote, figure, dl, dd, hr { margin: 0; }
+hr { height: 0; color: inherit; border-top-width: 1px; }
+ol, ul { margin: 0; padding: 0; list-style: none; }
+a { color: inherit; text-decoration: inherit; }
+code, kbd, samp, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 1em; }
+table { border-collapse: collapse; }
+
+button, input, select, textarea {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+button { background: none; cursor: pointer; }
+:disabled { cursor: default; }
+::placeholder { color: #9ca3af; opacity: 1; }
+
+img, svg, canvas, video, iframe { display: block; vertical-align: middle; }
+img, video { max-width: 100%; height: auto; }
