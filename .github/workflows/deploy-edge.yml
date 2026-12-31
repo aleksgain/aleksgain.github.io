@@ -37,9 +37,10 @@ jobs:
       - run: npm test
       # Secrets that are not in the file stay as they are.
       - run: |
-          jq -n 'env | {CF_COSTS_TOKEN} | map_values(select(. != ""))' > "$RUNNER_TEMP/secrets.json"
+          jq -n 'env | {CF_COSTS_TOKEN, REBUILD_TOKEN} | map_values(select(. != ""))' > "$RUNNER_TEMP/secrets.json"
           npx wrangler deploy --var "VERSION:$GITHUB_SHA" --var "CF_ACCOUNT:$CLOUDFLARE_ACCOUNT_ID" --secrets-file "$RUNNER_TEMP/secrets.json"
         env:
           CF_COSTS_TOKEN: ${{ secrets.CLOUDFLARE_COSTS_TOKEN }}
+          REBUILD_TOKEN: ${{ secrets.REBUILD_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

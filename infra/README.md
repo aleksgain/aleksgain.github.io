@@ -25,6 +25,7 @@ Its own state stays local; the bucket is the only thing in it.
 | Secret | `CLOUDFLARE_API_TOKEN`: Account › Cloudflare Tunnel › Edit, Account › Workers Scripts › Edit, Zone › Workers Routes › Edit, Zone › DNS › Edit; this account and zone only |
 | Secret | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID` |
 | Secret | `CLOUDFLARE_COSTS_TOKEN`: Account › Billing › Read, Account › Account Analytics › Read. The Worker gets a copy, so nothing more than that |
+| Secret | `REBUILD_TOKEN`: a fine-grained GitHub token for this repository only, Actions › Read and write. The Worker starts the rebuild drill with it. Without it, or once it has expired, that drill is called off |
 | Secret | `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_FINGERPRINT`, `OCI_PRIVATE_KEY_PEM`, `OCI_COMPARTMENT_ID` |
 | Variable | `OCI_NAMESPACE` (bootstrap output), `OCI_SSH_PUBLIC_KEY`, `OCI_REGION`, `TF_STATE_BUCKET` |
 
@@ -78,7 +79,7 @@ At 02:20 UTC the VM breaks itself for real. The Worker asks for `/api/trace` onc
 | `worker-gone` | The Worker answers 503 to everybody for 2 minutes. The VM watches it and reports | 150 s, and the VM must not miss 5 s |
 | `rebuild` | The VM is deleted and Terraform orders a new one. Watched for an hour | 30 min |
 
-**The rebuild** runs in GitHub Actions: the jobs `tonight` and `rebuild` in `terraform.yml`. Just before 02:20 it asks Oracle whether a machine is free. If not, the drill is called off. The answer is only a snapshot, so the order can still fail. Then `hunt.yml` keeps trying and opens an issue. The drill counts as failed, and the site shows how long it took to get the server back, whoever did it. To go through the motions without touching the VM, start the Terraform workflow by hand with **check the rebuild**.
+**The rebuild** runs in GitHub Actions, as the job `rebuild` in `terraform.yml`. The Worker starts it as soon as it is watching. The job asks Oracle whether a machine is free. If not, the drill is called off. The answer is only a snapshot, so the order can still fail. Then `hunt.yml` keeps trying and opens an issue. The drill counts as failed, and the site shows how long it took to get the server back, whoever did it. To go through the motions without touching the VM, start the Terraform workflow by hand with **check the rebuild**.
 
 The VM calls a drill off if the Worker does not answer or is not watching. If the drill script itself dies, systemd runs the updater, which takes back whatever the drill left behind.
 

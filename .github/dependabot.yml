@@ -8,6 +8,9 @@ updates:
     schedule: { interval: weekly }
     groups:
       npm: { update-types: [minor, patch] }
+    ignore:
+      # Follows the Node version in .node-version.
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
   - package-ecosystem: gomod
     directory: /services/telemetry-api
     schedule: { interval: weekly }

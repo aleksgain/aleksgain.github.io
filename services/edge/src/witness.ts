@@ -5,6 +5,7 @@ import { GCP_URL } from '../../../src/lib/gcp.ts';
 import { askCloudflare, askGoogle, askOracle } from './costs.ts';
 import { ABSENT_MS, LEAD_MS, intervalMs, joinDrills, nextPlan, planFor, summarise, watchMs, type Mark } from './drills.ts';
 import type { Env } from './index.ts';
+import { startRebuild } from './rebuild.ts';
 import { latencyRows, slotFor } from './stats.ts';
 
 const DAY = 86_400_000;
@@ -97,6 +98,8 @@ export class Witness extends DurableObject<Env> {
     if (this.env.DRILLS === 'on' && up && now >= at - 2 * 60_000 && now < at - (override ? 0 : LEAD_MS) && this.get<Watch>('watch')?.id !== plan.id) {
       this.put('watch', { id: plan.id, kind: plan.kind, at, start: now, end: at + (watch ?? watchMs(plan.kind)), marks: [] } satisfies Watch);
       await this.ctx.storage.setAlarm(now);
+      // Only now, so that nothing is deleted unwatched.
+      if (plan.kind === 'rebuild' && !override) await startRebuild(this.env.REBUILD_TOKEN);
     }
     await Promise.all([this.checkNode(now), this.checkCloudRun(now)]);
     if (!this.get<Watch>('watch')) await this.askForCosts(now);
