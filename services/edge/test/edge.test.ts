@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { startRebuild } from '../src/rebuild.ts';
 import { test } from 'node:test';
 import type { DrillKind, NodeEvent } from '../../../src/lib/evidence.ts';
 import { joinDrills, nextPlan, planFor, summarise, type Mark } from '../src/drills.ts';
@@ -80,4 +81,15 @@ test('latency rows', () => {
   const rows = latencyRows([{ colo: 'PRG', slot: slotFor(12), n: 10 }, { colo: 'PRG', slot: slotFor(9999), n: 1 }, { colo: 'VIE', slot: 0, n: 1 }]);
   assert.deepEqual(rows[0], { colo: 'PRG', samples: 11, p50Ms: 12.8, p95Ms: 2500 });
   assert.equal(rows[1].colo, 'VIE');
+});
+
+test('the rebuild is started with the token, and a refusal is not fatal', async () => {
+  const seen: [string, RequestInit][] = [];
+  const github = (status: number) => (async (url: string, init: RequestInit) => (seen.push([url, init]), new Response(null, { status }))) as typeof fetch;
+  assert.equal(await startRebuild(undefined, github(204)), false);
+  assert.equal(seen.length, 0);
+  assert.equal(await startRebuild('t', github(204)), true);
+  assert.match(seen[0][0], /terraform\.yml\/dispatches$/);
+  assert.deepEqual(JSON.parse(String(seen[0][1].body)), { ref: 'main', inputs: { task: 'rebuild' } });
+  assert.equal(await startRebuild('t', github(401)), false);
 });

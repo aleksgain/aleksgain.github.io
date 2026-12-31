@@ -18,6 +18,8 @@ export interface Env {
   /** Secrets. Without them the costs are unknown, and the site says so. */
   CF_COSTS_TOKEN?: string;
   OCI_COSTS?: string;
+  /** Secret. Starts the rebuild drill on GitHub. Without it, that drill is called off. */
+  REBUILD_TOKEN?: string;
 }
 
 const HEADERS = {
