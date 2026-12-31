@@ -4,10 +4,10 @@
 
 <button
   id="scroll-to-top"
-  class="fixed bottom-8 right-8 z-50 p-3 rounded-full bg-blue-600 dark:bg-blue-500 text-white shadow-lg transition-all duration-300 opacity-0 pointer-events-none hover:bg-blue-700 dark:hover:bg-blue-600 hover:scale-110 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900"
+  class="to-top"
   aria-label="Scroll to top"
 >
-  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+  <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"></path>
   </svg>
 </button>
@@ -18,13 +18,7 @@
   if (scrollToTopBtn) {
     // Show/hide button based on scroll position
     const toggleButton = () => {
-      if (window.scrollY > 300) {
-        scrollToTopBtn.classList.remove('opacity-0', 'pointer-events-none');
-        scrollToTopBtn.classList.add('opacity-100');
-      } else {
-        scrollToTopBtn.classList.add('opacity-0', 'pointer-events-none');
-        scrollToTopBtn.classList.remove('opacity-100');
-      }
+      scrollToTopBtn.classList.toggle('is-shown', window.scrollY > 300);
     };
 
     // Initial check
@@ -43,3 +37,24 @@
   }
 </script>
 
+<style>
+  .to-top {
+    position: fixed;
+    right: 2rem;
+    bottom: 2rem;
+    z-index: 50;
+    padding: 0.75rem;
+    border-radius: 50%;
+    background: #2563eb;
+    color: #fff;
+    box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .to-top.is-shown { opacity: 1; pointer-events: auto; }
+  .to-top:hover { background: #1d4ed8; transform: scale(1.1); }
+  .to-top:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
+  :global(.dark) .to-top { background: #3b82f6; }
+  :global(.dark) .to-top:hover { background: #2563eb; }
+</style>
